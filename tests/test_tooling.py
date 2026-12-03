@@ -261,7 +261,7 @@ def test_test_recipe_uses_python_dash_m_pytest() -> None:
 
 
 def test_lint_recipe_checks_formatting() -> None:
-    # CI runs `ruff format .` without --check, so formatting never fails there. The justfile must check it.
+    # CI checks the format (`ruff format --check`). The justfile must check it too.
     assert "ruff format --check" in _recipe_body("lint")
 
 
@@ -269,6 +269,7 @@ def test_lint_recipe_checks_formatting() -> None:
 def test_justfile_runs_the_commands_that_ci_runs() -> None:
     ci = "\n".join(_workflow_texts().values())
     recipe_for = {
+        "ruff format --check --diff .": "lint",
         "ruff check .": "lint",
         "vulture src/ tests/": "lint",
         "pyright": "types",
