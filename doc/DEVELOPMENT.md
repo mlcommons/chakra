@@ -135,7 +135,7 @@ source .venv/bin/activate
 pip install .
 pip install -r requirements-dev.txt
 python -m pytest tests
-ruff format --check . && ruff check . && pyright && vulture src/ tests/
+ruff format --check --diff . && ruff check . && pyright && vulture src/ tests/
 ```
 
 `pip install .` is not an editable install. Run it again after you change code. `pip` does not read `uv.lock`.

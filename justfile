@@ -17,7 +17,7 @@ fmt:
 
 # Lint: format check, ruff and vulture (the CI "Python Lint" job)
 lint:
-    uv run ruff format --check .
+    uv run ruff format --check --diff .
     uv run ruff check .
     uv run vulture src/ tests/
 

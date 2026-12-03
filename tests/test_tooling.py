@@ -241,6 +241,7 @@ def test_lint_recipe_checks_formatting() -> None:
 def test_justfile_runs_the_commands_that_ci_runs() -> None:
     ci = "\n".join(_workflow_texts().values())
     recipe_for = {
+        "ruff format --check --diff .": "lint",
         "ruff check .": "lint",
         "vulture src/ tests/": "lint",
         "pyright": "types",
