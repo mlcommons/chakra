@@ -6,7 +6,7 @@ updates:
     schedule:
       interval: "weekly"
 
-  # pyproject.toml and uv.lock. A bump of a dev tool must also change requirements-dev.txt by hand: `just test` fails until then.
+  # pyproject.toml, requirements-dev.txt and uv.lock. A bump of a dev tool changes the pins in all three. `just test` fails when the pins in the first two files differ.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
