@@ -7,8 +7,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"  # fail on a stale uv.lock instead of rewriting it
+
 jobs:
-  clean-install:
+  clean-install:  # a required check: keep the name and the matrix key
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -19,20 +26,24 @@ jobs:
 
     steps:
     - name: Checkout Code
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    - name: Setup Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
-        python-version: ${{ matrix.python-version }}
+        version: "0.13.12"
+
+    - name: Install just
+      run: uv tool install rust-just==1.59.0
 
     - name: Check Clean Install
-      run: |
-        PYTHON=python FAILURE_ARTIFACTS_DIR="${RUNNER_TEMP}/clean-install-failure" scripts/check_clean_install.sh
+      env:
+        FAILURE_ARTIFACTS_DIR: ${{ runner.temp }}/clean-install-failure
+      run: just clean-install ${{ matrix.python-version }}
 
     - name: Upload logs and traces of the failed run
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: clean-install-${{ matrix.python-version }}
         path: ${{ runner.temp }}/clean-install-failure

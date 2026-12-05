@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 # These tests read files that other branches also change: requirements-dev.txt and the workflows.
-# `just test` and `just gate` set CHAKRA_TOOLING_TESTS=1, so they run these tests. The existing CI job does not set it,
-# so it does not fail an open branch. Phase 3 makes CI call `just`, and then they run there too.
+# `just test` sets CHAKRA_TOOLING_TESTS=1, so they run locally and in CI (python_tests.yml calls `just test`).
+# A plain `python -m pytest` skips them.
 COUPLED = pytest.mark.skipif(
     os.environ.get("CHAKRA_TOOLING_TESTS") != "1",
     reason="set CHAKRA_TOOLING_TESTS=1 (just test does) to check files that other branches change",
@@ -142,14 +142,16 @@ def test_dev_group_pins_equal_requirements_dev() -> None:
 
 @COUPLED
 def test_uv_python_matches_ci_and_requires_python() -> None:
-    # `just` runs uv with this Python. CI uses the same one.
+    # `just` runs uv with this Python, in CI too. A workflow must not pick another one, except the clean-install matrix.
     match = re.search(r'^export UV_PYTHON := "([0-9.]+)"', (ROOT / "justfile").read_text(), re.MULTILINE)
     assert match is not None
     version = match.group(1)
-    ci_versions = {
-        v for text in _workflow_texts().values() for v in re.findall(r"python-version:\s*['\"]?([0-9.]+)", text)
-    }
-    assert ci_versions == {version}
+    for name, text in _workflow_texts().items():
+        assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"
+        assert "UV_PYTHON" not in text, f"{name} overrides the Python of the justfile"
+    matrix = re.search(r"python-version:\s*\[([^\]]*)\]", _workflow_texts()["clean_install_tests.yml"])
+    assert matrix is not None
+    assert f"'{version}'" in matrix.group(1)
     floor = re.search(r">=\s*([0-9.]+)", _pyproject()["project"]["requires-python"])
     assert floor is not None
     assert tuple(map(int, floor.group(1).split("."))) <= tuple(map(int, version.split(".")))
@@ -265,20 +267,73 @@ def test_lint_recipe_checks_formatting() -> None:
     assert "ruff format --check" in _recipe_body("lint")
 
 
+# The workflows that run our own commands. They call `just`, so CI runs what the contributor runs.
+JUST_WORKFLOWS = {
+    "python_lint.yml": ("python-lint", {"lint", "types"}),
+    "python_tests.yml": ("python-tests", {"proto-check", "test", "proto-smoke"}),
+    "clean_install_tests.yml": ("clean-install", {"clean-install"}),
+    "dev_gate.yml": ("dev-gate", {"gate"}),  # not a required check (#263)
+}
+# cla.yml is left as it is: mlcommons/cla-bot@master is owned by MLCommons and changes on purpose.
+UNPINNED_WORKFLOWS = {"cla.yml"}
+
+
 @COUPLED
-def test_justfile_runs_the_commands_that_ci_runs() -> None:
-    ci = "\n".join(_workflow_texts().values())
-    recipe_for = {
-        "ruff format --check --diff .": "lint",
-        "ruff check .": "lint",
-        "vulture src/ tests/": "lint",
-        "pyright": "types",
-        "python -m pytest -vv tests": "test",
-        "scripts/gen_proto.sh --check": "proto-check",
+def test_ci_calls_the_just_recipes_and_keeps_the_job_names() -> None:
+    recipes = set(_recipes())
+    texts = _workflow_texts()
+    for name, (job, expected) in JUST_WORKFLOWS.items():
+        text = texts[name]
+        assert re.search(rf"^  {re.escape(job)}:", text, re.MULTILINE), f"{name}: job {job} is renamed or missing"
+        runs = re.findall(r"^\s*run:\s*(.*)$", text, re.MULTILINE)
+        called = set()
+        for command in runs:
+            if command.startswith("uv tool install rust-just=="):
+                continue
+            match = re.fullmatch(r"just ([a-z][\w-]*)( .*)?", command)
+            assert match, f"{name} runs a command that is not a just recipe: {command}"
+            called.add(match.group(1))
+        assert called <= recipes, f"{name} calls recipes that do not exist: {called - recipes}"
+        assert called == expected, f"{name} calls {called}, expected {expected}"
+
+
+@COUPLED
+def test_ci_installs_the_same_just_version_everywhere() -> None:
+    versions = {
+        v for text in _workflow_texts().values() for v in re.findall(r"uv tool install rust-just==([0-9.]+)", text)
     }
-    for command, recipe in recipe_for.items():
-        assert command in ci, f"CI no longer runs: {command}"
-        assert command in _recipe_body(recipe), f"just {recipe} does not run: {command}"
+    assert len(versions) == 1, versions
+
+
+@COUPLED
+def test_actions_are_pinned_by_commit() -> None:
+    # A tag can move. A commit cannot. The comment keeps the version readable, and Dependabot updates both.
+    for name, text in _workflow_texts().items():
+        if name in UNPINNED_WORKFLOWS:
+            continue
+        for line in re.findall(r"uses:\s*(\S.*)$", text, re.MULTILINE):
+            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}\s+# v\d+(\.\d+)*", line), f"{name}: {line}"
+
+
+@COUPLED
+def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
+    for name, text in _workflow_texts().items():
+        if name in UNPINNED_WORKFLOWS:
+            continue
+        assert re.search(r"^\s*permissions:", text, re.MULTILINE), f"{name} has no permissions block"
+        assert re.search(r"^concurrency:", text, re.MULTILINE), f"{name} has no concurrency block"
+
+
+@COUPLED
+def test_uv_workflows_refuse_a_stale_lock() -> None:
+    for name in JUST_WORKFLOWS:
+        assert re.search(r'^\s*UV_LOCKED:\s*"1"', _workflow_texts()[name], re.MULTILINE), name
+
+
+def test_dependabot_updates_the_actions_and_the_lock() -> None:
+    text = (ROOT / ".github" / "dependabot.yml").read_text()
+    for ecosystem in ("github-actions", "uv"):
+        assert f'package-ecosystem: "{ecosystem}"' in text
 
 
 def test_types_recipe_matches_ci_and_skips_the_venv() -> None:
@@ -323,15 +378,18 @@ def test_test_recipe_passes_arguments_with_spaces_through() -> None:
 
 def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     # The gate checks both ways to install the package: editable (what `uv sync` does) and the built wheel (what
-    # `pip install .` and CI use).
+    # `pip install .` and the CI clean-install job use).
     assert {"test-slow", "proto-check", "proto-smoke", "wheel-check"} <= set(_recipes()["gate"])
     assert "test_editable_install_builds_and_imports" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
-    # A bare `uv python find` ignores UV_PYTHON.
-    assert _recipe_body("gen-proto") == 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh'
-    assert _recipe_body("proto-check") == 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check'
+    # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.
+    install = 'uv python install "$UV_PYTHON"\n'
+    assert _recipe_body("gen-proto") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh'
+    assert (
+        _recipe_body("proto-check") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check'
+    )
     assert _recipe_body("wheel-check") == "scripts/wheel_check.sh"
 
 

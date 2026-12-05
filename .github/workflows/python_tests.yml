@@ -2,40 +2,37 @@ name: Python Unit Tests
 
 on: pull_request
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"  # fail on a stale uv.lock instead of rewriting it
+
 jobs:
-  python-tests:
+  python-tests:  # a required check: keep the name
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout Code
-      uses: actions/checkout@v2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    - name: Setup Python Environment
-      uses: actions/setup-python@v2
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
-        python-version: '3.11'
+        version: "0.13.12"
+
+    - name: Install just
+      run: uv tool install rust-just==1.59.0
 
     - name: Protobuf Gencode Drift Check
-      run: |
-        PYTHON=python scripts/gen_proto.sh --check
-
-    - name: Install Chakra
-      run: |
-        pip install .
-
-    - name: Install Dependencies
-      run: |
-        pip install -r requirements-dev.txt
+      run: just proto-check
 
     - name: Run Unit Tests
-      run: |
-        python -m pytest -vv tests
+      run: just test
 
-    # The generated *_pb2.py checks the protobuf runtime on import. Import with the latest runtime pip picked, then
-    # again with the lowest one pyproject.toml allows, to catch a gencode newer than the declared protobuf lower bound.
     - name: Protobuf Gencode/Runtime Smoke Test
-      run: |
-        python -c "import chakra.schema.protobuf.et_def_pb2, chakra.schema.protobuf.storage_pb2"
-        floor=$(python -c "import re; from importlib.metadata import requires; print(next(re.search(r'>=([0-9.]+)', r).group(1) for r in requires('mlc-chakra') if r.startswith('protobuf')))")
-        pip install "protobuf==$floor"
-        python -c "import chakra.schema.protobuf.et_def_pb2, chakra.schema.protobuf.storage_pb2"
+      run: just proto-smoke

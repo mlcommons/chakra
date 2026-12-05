@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # The actions are pinned by commit SHA. Dependabot moves the SHA and the version comment together.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # pyproject.toml and uv.lock. A bump of a dev tool must also change requirements-dev.txt by hand: `just test` fails until then.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
