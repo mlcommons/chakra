@@ -56,8 +56,14 @@ proto-check:
     uv python install "$UV_PYTHON"
     PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check
 
+# CI runs it once for each Python version in its matrix.
+# The CI "Clean Install Tests": build, install into a fresh venv and run the tools. Add a version, for example `just clean-install 3.13`
+clean-install python=UV_PYTHON:
+    uv python install {{quote(python)}}
+    PYTHON="$(uv python find {{quote(python)}})" scripts/check_clean_install.sh
+
 # The other checks use the editable install that `uv sync` makes. It can hide a file that the wheel does not hold.
-# Build the wheel from a clean copy, install it (not editable) into a new environment, and test it there, as CI does
+# Build the wheel from a clean copy, install it (not editable) into a new environment, and test it there
 wheel-check:
     scripts/wheel_check.sh
 
@@ -69,7 +75,7 @@ lock-check:
 # The full check. Run it before you open a pull request.
 gate: lock-check lint lint-scripts types test test-slow proto-check proto-smoke wheel-check
 
-# It fails now: the workflows use old actions (checkout@v2, setup-python@v2). It is not part of `gate`.
+# It needs Docker, so it is not part of `gate`.
 # Lint the GitHub workflow files with actionlint (needs Docker)
 ci-github-lint:
     docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7 -color
