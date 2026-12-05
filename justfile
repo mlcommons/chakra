@@ -45,12 +45,15 @@ test-slow:
 proto-smoke:
     scripts/proto_smoke.sh
 
+# `uv python find` finds only an installed Python. A fresh CI runner has none, so install it first.
 # Generate the protobuf modules from the .proto files (run it after a .proto change, then commit)
 gen-proto:
+    uv python install "$UV_PYTHON"
     PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh
 
 # The CI "Protobuf Gencode Drift Check": the committed protobuf modules match the .proto files
 proto-check:
+    uv python install "$UV_PYTHON"
     PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check
 
 # The other checks use the editable install that `uv sync` makes. It can hide a file that the wheel does not hold.
