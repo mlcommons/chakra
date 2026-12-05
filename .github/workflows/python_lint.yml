@@ -2,31 +2,34 @@ name: Python Lint
 
 on: pull_request
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"  # fail on a stale uv.lock instead of rewriting it
+
 jobs:
-  python-lint:
+  python-lint:  # a required check: keep the name
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout Code
-      uses: actions/checkout@v2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    - name: Setup Python Environment
-      uses: actions/setup-python@v2
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
-        python-version: '3.11'
+        version: "0.13.12"
 
-    - name: Install Dependencies
-      run: |
-        pip install -r requirements-dev.txt
+    - name: Install just
+      run: uv tool install rust-just==1.59.0
 
     - name: Lint Python Code
-      run: |
-        ruff format --check --diff .
-        ruff check .
+      run: just lint
 
     - name: Run Pyright
-      run: |
-        pyright
-
-    - name: Run vulture check
-      run: vulture src/ tests/
+      run: just types
