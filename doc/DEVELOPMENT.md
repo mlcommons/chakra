@@ -100,7 +100,7 @@ After a commit that formats many files, add its full hash to the file.
 | Change a `.proto` file | Run `just gen-proto`, then commit the changed `*_pb2.py` and `*_pb2.pyi` files. Without `just`, run `scripts/gen_proto.sh`. CI fails when you forget. |
 | Add a runtime dependency | Add it to `dependencies` in `pyproject.toml`. Run `uv lock`, and commit `uv.lock`. |
 | Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml` and `requirements-dev.txt`. Run `uv lock`, and commit `uv.lock`. `just test` fails when the two files differ. |
-| Finish a Dependabot pull request for a development tool | Dependabot changes only `pyproject.toml` and `uv.lock`. Set the same version in `requirements-dev.txt` and push it to that branch. |
+| Review a Dependabot pull request for a development tool | Dependabot changes `pyproject.toml`, `requirements-dev.txt` and `uv.lock` together. Check that the pull request includes `requirements-dev.txt`. If it does not, set the same version there and push it to that branch. `just test` fails when the two files differ. |
 | Fix a conflict in `uv.lock` | Do not merge it by hand. Take the file from `main`, for example with `git checkout origin/main -- uv.lock`. Then run `uv lock`. |
 | Read a host trace in Python | Use `HostTrace.from_file` in `src/host_trace/trace.py`. `chakra_trace_link` and `chakra_converter` both use it. |
 | Support a new PyTorch trace format | Add an entry to `FORMAT_CHANGES` in `src/host_trace/versions.py`: the version, the PyTorch release and the keys that each node gains. A new schema number without a format change needs no change. |
