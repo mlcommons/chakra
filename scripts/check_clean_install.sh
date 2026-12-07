@@ -4,7 +4,7 @@
 #
 # Steps:
 #   1. build the sdist and the wheel from it, and install the wheel in a fresh venv
-#      check that chakra.__version__ is the version setuptools-scm works out for this checkout
+#      check that chakra.version.__version__ is the version setuptools-scm works out for this checkout
 #   2. run all six tools with --help (exit code 0)
 #   3. import the generated protobuf modules in a fresh interpreter
 #   4. run chakra_trace_link and chakra_converter on the simple_onerank fixture (traces collected on a GPU)
@@ -122,9 +122,9 @@ BIN="${WORK}/venv/bin"
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Check the installed version"
-installed="$(cd "${WORK}" && "${VPY}" -I -c 'import chakra; print(chakra.__version__)')"
-echo "chakra.__version__: ${installed}"
-[[ "${installed}" == "${VERSION}" ]] || fail "chakra.__version__ is ${installed}, expected ${VERSION}"
+installed="$(cd "${WORK}" && "${VPY}" -I -c 'from chakra.version import __version__; print(__version__)')"
+echo "chakra.version.__version__: ${installed}"
+[[ "${installed}" == "${VERSION}" ]] || fail "chakra.version.__version__ is ${installed}, expected ${VERSION}"
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Run every tool with --help"

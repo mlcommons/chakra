@@ -116,6 +116,15 @@ def test_importing_the_schema_does_not_change_sys_path(tmp_path: Path) -> None:
     subprocess.run([sys.executable, "-c", code], check=True, cwd=tmp_path)
 
 
+def test_git_archives_carry_the_version() -> None:
+    # A GitHub zip download has no .git. git fills in .git_archival.txt instead, and setuptools-scm reads the version
+    # from its describe-name. Without export-subst the file keeps its placeholders and the build gets version 0.0.
+    assert ".git_archival.txt export-subst" in (ROOT / ".gitattributes").read_text().splitlines()
+    archival = (ROOT / ".git_archival.txt").read_text()
+    assert "node: $Format:%H$" in archival
+    assert "describe-name: $Format:%(describe:tags=true,match=v[0-9]*)$" in archival
+
+
 # Slow: builds the package. It needs uv and network. Run it with CHAKRA_TEST_SLOW=1.
 @pytest.mark.skipif(
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
@@ -125,9 +134,10 @@ def test_editable_install_builds_and_imports(tmp_path: Path) -> None:
     venv = tmp_path / "venv"
     python = venv / "bin" / "python"
     subprocess.run(["uv", "venv", "-q", "--python", "3.11", str(venv)], check=True)
-    # cwd=ROOT: `uv pip` takes config-settings (editable_mode) from the pyproject.toml of the working directory
-    subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), "-e", str(ROOT)], check=True, cwd=ROOT)
-    subprocess.run([str(python), "-c", "import chakra.schema.protobuf.et_def_pb2"], check=True)
+    subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), "-e", str(ROOT)], check=True)
+    # chakra must stay a namespace package: an __init__.py in it would hide chakra.src.* from an editable install.
+    check = "import chakra.schema.protobuf.et_def_pb2, chakra.src.converter.converter, chakra.version"
+    subprocess.run([str(python), "-c", check], check=True)
 
 
 @COUPLED

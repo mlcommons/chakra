@@ -443,12 +443,12 @@ def test_tag_version_leaves_a_commit_that_has_a_version_tag(tmp_path: Path) -> N
 
 
 def test_tag_version_never_tags_below_the_1_0_0_on_pypi(tmp_path: Path) -> None:
-    # mlcommons/chakra has an old v0.0.4. Without v1.0.0 the next tag would be v0.0.5.
+    # mlcommons/chakra has an old v0.0.4. Without a release tag by hand the next tag would be v0.0.5.
     work = _tag_repo(tmp_path, "v0.0.4")
     sha = _merge(work, "fix")
     result, _ = _tag_version(tmp_path, sha)
     assert result.returncode == 1
-    assert "has to tag v1.0.0 first" in result.stdout
+    assert "has to tag the first release by hand" in result.stdout
     assert _origin_tags(tmp_path, sha) == []
 
 

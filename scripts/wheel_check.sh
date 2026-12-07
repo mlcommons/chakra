@@ -36,9 +36,9 @@ uv pip install --quiet --python "$python" "$wheel"
 # Every python call below uses -I (isolated): without it Python also looks for packages and metadata in the current
 # directory, and a stale *.egg-info in the repository root would win over the wheel that is being checked.
 
-# 1. The wheel holds the package __init__, the protobuf modules, their stubs and the .proto files, and no gRPC modules.
+# 1. The wheel holds chakra.version, the protobuf modules, their stubs and the .proto files, and no gRPC modules.
 listing=$("$python" -I -m zipfile -l "$wheel")
-for file in chakra/__init__.py chakra/schema/protobuf/et_def_pb2.py chakra/schema/protobuf/storage_pb2.py \
+for file in chakra/version/__init__.py chakra/schema/protobuf/et_def_pb2.py chakra/schema/protobuf/storage_pb2.py \
     chakra/schema/protobuf/et_def_pb2.pyi chakra/schema/protobuf/storage_pb2.pyi \
     chakra/schema/protobuf/et_def.proto chakra/schema/protobuf/storage.proto; do
     if ! grep -q "$file" <<<"$listing"; then
@@ -51,11 +51,11 @@ if grep -q "_pb2_grpc.py" <<<"$listing"; then
     exit 1
 fi
 
-# 1b. The wheel METADATA and chakra.__version__ have the version that setuptools-scm works out for this checkout.
+# 1b. The wheel METADATA and chakra.version.__version__ have the version setuptools-scm works out for this checkout.
 metadata_version=$("$python" -I -c "from importlib.metadata import version; print(version('mlc-chakra'))")
-module_version=$("$python" -I -c "import chakra; print(chakra.__version__)")
+module_version=$("$python" -I -c "from chakra.version import __version__; print(__version__)")
 if [ "$metadata_version" != "$version" ] || [ "$module_version" != "$version" ]; then
-    echo "wheel_check: expected $version, METADATA says $metadata_version, chakra.__version__ is $module_version" >&2
+    echo "wheel_check: expected $version, METADATA says $metadata_version, __version__ is $module_version" >&2
     exit 1
 fi
 

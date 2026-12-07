@@ -28,7 +28,7 @@ Repository = "https://github.com/mlcommons/chakra.git"
 [tool.setuptools_scm]
 
 [tool.setuptools.package-dir]
-"chakra" = "src/chakra_pkg"
+"chakra.version" = "src/version"
 "chakra.schema.protobuf" = "schema/protobuf"
 "chakra.src.converter" = "src/converter"
 "chakra.src.generator" = "src/generator"
@@ -115,12 +115,9 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
-# chakra has an __init__.py (for __version__), and the default editable finder cannot resolve chakra.src.* under it.
-# strict links the files into a tree with the same layout as the wheel.
-config-settings = { editable_mode = "strict" }
-# Rebuild when a module is added, so that it is linked into the strict editable tree. The default keys miss it.
+# Rebuild the editable install when the commit or the tags change, so that its version (from setuptools-scm) is current.
 cache-keys = [
     { file = "pyproject.toml" },
     { file = "setup.py" },
-    { file = "src/**/*.py" },
+    { git = { commit = true, tags = true } },
 ]

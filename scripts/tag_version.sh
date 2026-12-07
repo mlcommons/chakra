@@ -26,7 +26,7 @@ fi
 IFS=. read -r major minor patch <<<"${newest#v}"
 # PyPI already has 1.0.0, so a version below it must never be tagged.
 if [ "$major" -lt 1 ]; then
-    echo "::error::The newest tag is $newest, below the 1.0.0 already on PyPI. A maintainer has to tag v1.0.0 first."
+    echo "::error::The newest tag is $newest, below the 1.0.0 already on PyPI. A maintainer has to tag the first release by hand."
     exit 1
 fi
 
