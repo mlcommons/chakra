@@ -158,9 +158,16 @@ class TraceLinker:
         kineto_file_base = os.path.basename(kineto_file)
         trace_analysis = TraceAnalysis(trace_dir=trace_dir, trace_files={rank: kineto_file_base})
         try:
-            cp_graph, success = trace_analysis.critical_path_analysis(
-                rank=rank, annotation=annotation, instance_id=instance_id
-            )
+            analysis = trace_analysis.critical_path_analysis(rank=rank, annotation=annotation, instance_id=instance_id)
+            if analysis is None:
+                # HTA returns None when the trace has no event for the annotation. A trace from profiler.start() and
+                # profiler.stop() has no ProfilerStep events, because only profiler.step() adds them.
+                logging.warning(
+                    f"{kineto_file}: no '{annotation}' event, so HTA cannot find synchronization dependencies. "
+                    "Linking without them. Call profiler.step() to record ProfilerStep events."
+                )
+                return sync_dependencies
+            cp_graph, success = analysis
             if not success:
                 logging.error("Critical path analysis completed but failed to load Critical Path Graph.")
                 return sync_dependencies
