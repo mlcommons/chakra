@@ -159,6 +159,18 @@ def test_linking_does_not_modify_the_parsed_host_trace(work: Path, tmp_path: Pat
     assert json.dumps(trace.raw, sort_keys=True) == before
 
 
+def test_linking_on_a_terminal_shows_progress_and_writes_the_same_output(
+    work: Path, linked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tty
+) -> None:
+    monkeypatch.setattr(sys, "stderr", tty)
+    out = tmp_path / "linked.json"
+    TraceLinker().link(0, str(work / "simple" / "host.0.json"), str(work / "simple" / "device.0.json"), str(out))
+    assert "Mapping host ops: 100% (" in tty.getvalue()
+    assert "Building output: 100% (" in tty.getvalue()
+    with open(out) as a, open(linked) as b:
+        assert json.load(a) == json.load(b)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Regenerating the references: only for a deliberate change of output, with the change shown and explained in the PR.
 

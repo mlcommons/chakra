@@ -1,6 +1,7 @@
 """Shared fixtures: small, valid host traces built in code, so each test can change exactly one thing."""
 
 import copy
+import io
 from typing import Any, Callable, Dict, List, Optional
 
 import pytest
@@ -63,3 +64,16 @@ def make_trace_data() -> Callable[..., Dict[str, Any]]:
 def make_node() -> Callable[..., Dict[str, Any]]:
     """Build one valid node as a dict (see host_node)."""
     return host_node
+
+
+class FakeTTY(io.StringIO):
+    """A text stream that says it is a terminal, so the progress line writes to it."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def tty() -> FakeTTY:
+    """Return an empty FakeTTY."""
+    return FakeTTY()

@@ -17,6 +17,7 @@ from ..host_trace.reader import named_gz
 from ..host_trace.trace import HostTrace
 from .chakra_device_trace_loader import ChakraDeviceTraceLoader
 from .kineto_operator import KinetoOperator
+from .progress import progress
 from .unique_id_assigner import UniqueIdAssigner
 
 
@@ -644,7 +645,7 @@ class TraceLinker:
         host_op_id_to_timestamp_map = {}
         host_op_id_to_inter_thread_dep_map = {}
 
-        for _, host_op in enumerate(host_ops):
+        for host_op in progress(host_ops, "Mapping host ops"):
             if host_op.rf_id in kineto_rf_id_to_device_op_map:
                 kineto_op = kineto_rf_id_to_device_op_map[host_op.rf_id]
                 if kineto_op is None:
@@ -932,7 +933,7 @@ class TraceLinker:
 
         sorted_nodes = sorted(pytorch_et_data["nodes"], key=lambda x: x["id"])
         gpu_ops = []
-        for op in sorted_nodes:
+        for op in progress(sorted_nodes, "Building output"):
             gpu_ops += self.process_op_and_dependents(
                 op,
                 host_op_id_to_kineto_ops_map,
