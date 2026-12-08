@@ -43,8 +43,12 @@ def _summary(results: Path) -> subprocess.CompletedProcess[str]:
 def _row(output: str, section: str, first_cell: str) -> list[str]:
     """Return the cells of the first table row in a section that starts with first_cell."""
     text = output.split(f"\n{section}\n", 1)[1]
-    line = next(line for line in text.splitlines() if line.startswith(f"| {first_cell} "))
-    return [cell.strip() for cell in line.strip("|").split("|")]
+    rows = [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in text.splitlines()
+        if line.startswith("|")
+    ]
+    return next(row for row in rows if row[0] == first_cell)
 
 
 def test_change_is_the_median_of_the_per_round_differences(tmp_path: Path) -> None:
@@ -65,3 +69,16 @@ def test_steps_that_a_variant_does_not_have_show_a_dash(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert _row(result.stdout, "### Per step", "step 3 (PARAM)")[1:] == ["0.00", "—"]
     assert _row(result.stdout, "### Per step", "Wall time")[1:] == ["40.00", "20.00"]
+
+
+def test_every_round_has_one_table_per_python_with_the_order_and_marks_an_install_not_counted(tmp_path: Path) -> None:
+    _job(tmp_path, "3.11.18", {"before-frozen": [10, 11], "after-today": [5, 6]})
+    _job(tmp_path, "3.13.18", {"before-frozen": [20, 21], "after-today": [7, 8]})
+    metrics = tmp_path / "timing-py3.13.18" / "round2" / "before-frozen" / "metrics.txt"
+    metrics.write_text(metrics.read_text().replace("hta_rc=0", "hta_rc=1"))
+    result = _summary(tmp_path)
+    assert result.returncode == 0, result.stderr
+    rounds = result.stdout.split("<summary>Every round</summary>", 1)[1]
+    assert _row(rounds, "#### Python 3.11.18", "1") == ["1", "F A", "10.00", "5.00"]
+    assert _row(rounds, "#### Python 3.13.18", "2") == ["2", "A F", "21.00\\*", "8.00"]
+    assert "Not counted: round 2 before-frozen: step 4 (HTA)." in rounds

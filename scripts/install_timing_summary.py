@@ -31,6 +31,7 @@ INSTALLS = {
     "new-guide": "`USER_GUIDE.md` now: venv, `pip install .`",
 }
 PYTHONS = {"PYTHON_FROZEN": "setup-python", "PYTHON_NOW": "uv"}
+SHORT = {"before-frozen": "F", "before-now": "N", "after-today": "A"}
 NONE = "—"  # a step that the variant does not have
 
 
@@ -255,14 +256,30 @@ def per_step(res: Results) -> list[str]:
     return out
 
 
+def round_cell(run: Run | None) -> str:
+    if run is None:
+        return NONE
+    return sec(run.wall) + ("" if run.counted else "\\*")
+
+
 def every_round(res: Results) -> list[str]:
-    rows = [
-        [r.python, str(r.round), str(r.position), r.variant, sec(r.wall), r.downloads, first(r.failures)]
-        + ["yes" if r.counted else "no"]
-        for r in sorted(res.runs, key=lambda r: (version_key(r.python), r.round, r.position))
-    ]
-    headers = ["Python", "Round", "Position", "Variant", "Wall time (s)", "Downloads", "Failures", "Counted"]
-    return ["<details>", "<summary>Every round</summary>", "", table(headers, "lcclrrlc", rows), "", "</details>"]
+    legend = ", ".join(f"{SHORT.get(v, v)} = {v}" for v in res.variants)
+    out = ["<details>", "<summary>Every round</summary>", ""]
+    out.append(f"Wall time in seconds. Order: {legend}. \\* means not counted.")
+    for p in res.pythons:
+        runs = sorted((r for r in res.runs if r.python == p), key=lambda r: (r.round, r.position))
+        rows = []
+        for n in sorted({r.round for r in runs}):
+            in_round = [r for r in runs if r.round == n]
+            order = " ".join(SHORT.get(r.variant, r.variant) for r in in_round)
+            by_variant = {r.variant: r for r in in_round}
+            rows.append([str(n), order, *[round_cell(by_variant.get(v)) for v in res.variants]])
+        headers = ["Round", "Order", *res.variants]
+        out += ["", f"#### Python {p}", "", table(headers, "cc" + "r" * len(res.variants), rows)]
+        missed = [f"round {r.round} {r.variant}: {first(r.failures)}" for r in runs if not r.counted]
+        if missed:
+            out += ["", "Not counted: " + "; ".join(missed) + "."]
+    return [*out, "", "</details>"]
 
 
 DEFINITIONS = [
