@@ -1,11 +1,6 @@
 name: Clean-install baseline
 
 on:
-  push:
-    branches:
-      - docs/issue-236-clean-install-baseline-before-dependency-changes
-    paths:
-      - .github/workflows/install_baseline.yml
   workflow_dispatch:
 
 permissions:
