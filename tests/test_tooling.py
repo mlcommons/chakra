@@ -290,6 +290,7 @@ JUST_WORKFLOWS = {
     "clean_install_tests.yml": ("clean-install", {"clean-install"}),
     "dev_gate.yml": ("dev-gate", {"gate"}),  # not a required check (#263)
 }
+REQUIRED_CHECK_WORKFLOWS = set(JUST_WORKFLOWS) - {"dev_gate.yml"}  # their jobs are required checks in the ruleset
 # cla.yml is left as it is: mlcommons/cla-bot@master is owned by MLCommons and changes on purpose.
 UNPINNED_WORKFLOWS = {"cla.yml"}
 
@@ -338,6 +339,24 @@ def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
             continue
         assert re.search(r"^\s*permissions:", text, re.MULTILINE), f"{name} has no permissions block"
         assert re.search(r"^concurrency:", text, re.MULTILINE), f"{name} has no concurrency block"
+
+
+@COUPLED
+def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
+    # A run on main is the evidence that main passes (#241). A second merge must not cancel the run of the first one.
+    for name in sorted(REQUIRED_CHECK_WORKFLOWS):
+        text = _workflow_texts()[name]
+        on_block = re.search(r"^on:\n((?:[ \t]+.*\n|\n)*)", text, re.MULTILINE)
+        assert on_block, f"{name}: on: is not a block of events"
+        events = on_block.group(1)
+        # Nothing else under push: a paths filter would skip the run for most merges.
+        push = r"^  push:\n    branches: \[main\]\n(?!    )"
+        assert re.search(push, events, re.MULTILINE), (
+            f"{name}: no push to main in the form `branches: [main]` with no other filter"
+        )
+        assert re.search(r"^  pull_request:", events, re.MULTILINE), f"{name}: no pull_request"
+        cancel = r"^  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}"
+        assert re.search(cancel, text, re.MULTILINE), f"{name}: a push to main can cancel an older run on main"
 
 
 @COUPLED

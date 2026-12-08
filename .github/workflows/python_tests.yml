@@ -1,13 +1,16 @@
 name: Python Unit Tests
 
-on: pull_request
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # a push to main never cancels a run that has started
 
 env:
   UV_LOCKED: "1"  # fail on a stale uv.lock instead of rewriting it
