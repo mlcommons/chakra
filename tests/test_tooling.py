@@ -398,6 +398,7 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert {"test-slow", "proto-check", "proto-smoke", "wheel-check"} <= set(_recipes()["gate"])
     assert "test_editable_install_builds_and_imports" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
+    assert "test_wheel_check_catches_a_version_that_does_not_come_from_the_tag" in _recipe_body("test-slow")
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
     # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.

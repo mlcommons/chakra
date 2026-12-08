@@ -159,7 +159,43 @@ def test_run_on_git_files_needs_patterns_and_a_command(tmp_path: Path, args: lis
 def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Path) -> None:
     # `uv sync` installs the project in editable mode, and an editable install finds a file that the wheel does not
     # hold. Here the .proto files are left out of the package data. Only a check of the built wheel sees it.
-    copy = tmp_path / "copy"
+    copy = _copy_checkout(tmp_path / "copy")
+    pyproject = copy / "pyproject.toml"
+    package_data = '"chakra.schema.protobuf" = ["et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi"]'
+    assert package_data in pyproject.read_text()
+    without_protos = '"chakra.schema.protobuf" = ["et_def_pb2.pyi", "storage_pb2.pyi"]'
+    pyproject.write_text(pyproject.read_text().replace(package_data, without_protos))
+    result = subprocess.run(
+        [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
+    )
+    assert result.returncode != 0
+    assert "et_def.proto" in result.stdout + result.stderr
+    # The wheel is built from a clean copy, as in CI. A stale build/ folder cannot leak in, and the repo stays clean.
+    assert not (copy / "build").exists()
+
+
+# Slow: builds the package. It needs uv and a network. Run it with CHAKRA_TEST_SLOW=1 (`just test-slow`).
+@pytest.mark.skipif(
+    os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
+    reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
+)
+def test_wheel_check_catches_a_version_that_does_not_come_from_the_tag(tmp_path: Path) -> None:
+    # The first build compares the wheel with what setuptools-scm says, so a misread tag passes there. Here git
+    # describe looks only for release-* tags. Only the build at the tag v1.2.3 sees the wrong version.
+    copy = _copy_checkout(tmp_path / "copy")
+    pyproject = copy / "pyproject.toml"
+    assert "[tool.setuptools_scm]\n" in pyproject.read_text()
+    describe = "[tool.setuptools_scm.scm.git]\ndescribe_command = \"git describe --tags --long --match 'release-*'\"\n"
+    pyproject.write_text(pyproject.read_text() + "\n" + describe)  # at the end: keys that the table gets later stay put
+    result = subprocess.run(
+        [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
+    )
+    assert result.returncode != 0
+    assert "mlc_chakra-1.2.3-py3-none-any.whl" in result.stderr
+
+
+def _copy_checkout(copy: Path) -> Path:
+    """Copy the files that git tracks or could add into a new git repository. Never write into the repository."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
@@ -173,18 +209,7 @@ def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Pat
             shutil.copy2(ROOT / name, copy / name)
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True, env=_clean_env())
     subprocess.run(["git", "add", "-A"], cwd=copy, check=True, env=_clean_env())
-    pyproject = copy / "pyproject.toml"
-    package_data = '"chakra.schema.protobuf" = ["et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi"]'
-    assert package_data in pyproject.read_text()
-    without_protos = '"chakra.schema.protobuf" = ["et_def_pb2.pyi", "storage_pb2.pyi"]'
-    pyproject.write_text(pyproject.read_text().replace(package_data, without_protos))
-    result = subprocess.run(
-        [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
-    )
-    assert result.returncode != 0
-    assert "et_def.proto" in result.stdout + result.stderr
-    # The wheel is built from a clean copy, as in CI. A stale build/ folder cannot leak in, and the repo stays clean.
-    assert not (copy / "build").exists()
+    return copy
 
 
 # Slow: it needs a network.
