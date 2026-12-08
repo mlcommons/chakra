@@ -71,7 +71,7 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just proto-check` | Generates the protobuf modules in a temporary folder and compares them with the committed ones. It writes nothing. | `python_tests.yml` |
 | `just proto-smoke` | Imports the generated protobuf modules with the newest and the oldest allowed protobuf. | `python_tests.yml` |
 | `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. The other checks use the editable install. | - |
-| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
+| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
 | `just act` | Runs one workflow in Docker. Add a file name from `.github/workflows/`. The default is `python_lint.yml`. | - |
