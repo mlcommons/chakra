@@ -45,9 +45,11 @@ class TraceLinker:
             chakra_device_trace (str): Path to the Kineto trace file.
             output_file (str): Path for the output nyTorch execution trace plus file.
         """
+        logging.info("Loading the host trace.")
         host_trace = HostTrace.from_file(chakra_host_trace)
         host_ops = self.collect_host_ops(host_trace)
 
+        logging.info("Loading the device trace.")
         (
             kineto_cpu_ops,
             kineto_tid_ops_map,
@@ -65,8 +67,10 @@ class TraceLinker:
             kineto_external_id_to_kineto_op_map,
         ) = self.chakra_device_trace_loader.load(chakra_device_trace)
 
+        logging.info("Enforcing inter-thread order. This is slow on a large trace.")
         kineto_tid_cpu_ops_map = self.enforce_inter_thread_order(kineto_tid_cpu_ops_map)
 
+        logging.info("Running the critical path analysis. This is slow on a large trace.")
         sync_deps = self.load_sync_dependencies(rank, chakra_device_trace)
         self.enforce_sync_dep(
             kineto_external_id_to_kineto_op_map,
@@ -92,6 +96,7 @@ class TraceLinker:
             kineto_external_id_to_kineto_op_map,
         )
 
+        logging.info("Writing the output file.")
         self.dump_chakra_execution_trace_plus(chakra_execution_trace_plus_data, output_file)
 
     def collect_host_ops(self, trace: HostTrace[HostNode]) -> List[HostNode]:
