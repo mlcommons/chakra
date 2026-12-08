@@ -122,6 +122,29 @@ def test_linked_trace_matches_the_reference(work: Path, linked: Path) -> None:
     assert not diff, "chakra_trace_link output differs from the reference:\n" + "\n".join(diff)
 
 
+def test_trace_without_profiler_step_links(work: Path, linked: Path) -> None:
+    """A Kineto trace from profiler.start()/stop() has no ProfilerStep events. Linking still works (issue #162)."""
+    with open(work / "simple" / "device.0.json") as f:
+        device = json.load(f)
+    device["traceEvents"] = [e for e in device["traceEvents"] if not e.get("name", "").startswith("ProfilerStep")]
+    stripped = work / "no_profiler_step" / "device.0.json"
+    stripped.parent.mkdir(parents=True, exist_ok=True)
+    stripped.write_text(json.dumps(device))
+    out = work / "no_profiler_step" / "linked.0.json"
+
+    TraceLinker().link(0, str(work / "simple" / "host.0.json"), str(stripped), str(out))
+
+    with open(out) as a, open(linked) as b:
+        no_step, with_step = json.load(a), json.load(b)
+
+    # Without ProfilerStep, the sync dependencies and the ProfilerStep node matches are lost. The GPU ops stay.
+    def gpu_ops(trace: Dict[str, Any]) -> List[str]:
+        return sorted(n["name"] for n in trace["nodes"] if n.get("cat") in ("kernel", "gpu_memcpy"))
+
+    assert gpu_ops(no_step), "the fixture has GPU ops, so the output must have them"
+    assert gpu_ops(no_step) == gpu_ops(with_step)
+
+
 def test_linked_trace_converts_to_the_reference_et(work: Path, linked: Path) -> None:
     out = _convert(linked, work / "out" / "linked.0.et")
     diff = first_differences(decode_et(out), decode_et(work / "references" / "simple_onerank" / "linked.0.et"))

@@ -162,6 +162,20 @@ def test_load_sync_dependencies_failure(mock_trace, mock_critical_path_analysis,
 
 @patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
 @patch("hta.trace_analysis.Trace")
+def test_load_sync_dependencies_without_annotation(mock_trace, mock_critical_path_analysis, trace_linker, caplog):
+    # HTA returns None, not a (graph, success) pair, when the trace has no event for the annotation.
+    mock_trace.return_value.is_parsed = True
+    mock_critical_path_analysis.return_value = None
+
+    with caplog.at_level(logging.WARNING):
+        result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
+
+    assert result == {}
+    assert "ProfilerStep" in caplog.text
+
+
+@patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
+@patch("hta.trace_analysis.Trace")
 def test_load_sync_dependencies_missing_external_id(mock_trace, mock_critical_path_analysis, trace_linker):
     # Mock the Trace instance and its methods
     mock_trace_instance = mock_trace.return_value
