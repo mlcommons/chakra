@@ -63,6 +63,8 @@ $ chakra_trace_link \
 ```
 * --log-level: (Optional) Log verbosity: DEBUG, INFO (the default), WARNING or ERROR.
 
+When stderr is a terminal, the linker shows its progress on one line of stderr.
+
 The linker adds dependencies between GPU operators on different streams from the `cudaStreamWaitEvent` calls in the
 device trace. The first GPU operator submitted to the waiting stream after the wait depends on the last GPU operator
 submitted to the event's stream before `cudaEventRecord`; the linker writes this edge to the `sync_dep` field. Kineto
