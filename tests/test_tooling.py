@@ -140,6 +140,10 @@ def test_dev_group_pins_equal_requirements_dev() -> None:
     assert pins == _requirements_dev()
 
 
+# install_baseline.yml measures the install as it was before #233, which had no uv (#236).
+SETUP_PYTHON_WORKFLOWS = {"install_baseline.yml"}
+
+
 @COUPLED
 def test_uv_python_matches_ci_and_requires_python() -> None:
     # `just` runs uv with this Python, in CI too. A workflow must not pick another one, except the clean-install matrix.
@@ -147,7 +151,8 @@ def test_uv_python_matches_ci_and_requires_python() -> None:
     assert match is not None
     version = match.group(1)
     for name, text in _workflow_texts().items():
-        assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"
+        if name not in SETUP_PYTHON_WORKFLOWS:
+            assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"
         assert "UV_PYTHON" not in text, f"{name} overrides the Python of the justfile"
     matrix = re.search(r"python-version:\s*\[([^\]]*)\]", _workflow_texts()["clean_install_tests.yml"])
     assert matrix is not None

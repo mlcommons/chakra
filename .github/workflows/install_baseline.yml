@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   # Main before #233 merge
   BASELINE_COMMIT: 2ee864f3b6ada989ebcf78222789bb4e0336d0a3
