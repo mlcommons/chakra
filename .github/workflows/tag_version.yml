@@ -3,6 +3,7 @@ name: Tag version
 # Tags each change that enters main with the next version vX.Y.Z. setuptools-scm reads the version from these tags.
 # A pull request labelled "major" or "minor" raises that part of the version; any other change raises the patch number.
 # Every pull request merged since the newest tag counts, so a label is not lost when merges share one run.
+# Each new tag then gets a GitHub release whose notes list the merged pull requests, grouped as .github/release.yml says.
 
 on:
   workflow_dispatch:
@@ -32,3 +33,11 @@ jobs:
         REPO: ${{ github.repository }}
         SHA: ${{ github.sha }}
       run: scripts/tag_version.sh
+
+    # In this job, not in a workflow on tag pushes: a tag pushed with GITHUB_TOKEN starts no other workflow.
+    - name: Create the GitHub release with generated notes
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+      run: scripts/create_release.sh

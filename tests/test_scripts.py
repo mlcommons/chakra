@@ -546,9 +546,10 @@ def test_tag_version_stops_when_no_version_tag_exists(tmp_path: Path) -> None:
     assert _git(tmp_path / "origin.git", "tag") == ""
 
 
+@pytest.mark.parametrize("script", ["tag_version.sh", "create_release.sh"])
 @pytest.mark.parametrize("env", [{"REPO": "mlcommons/chakra"}, {"SHA": "abc"}])
-def test_tag_version_needs_the_repository_and_the_commit(tmp_path: Path, env: dict[str, str]) -> None:
-    result, _ = _run("tag_version.sh", [], tmp_path, {"gh": GH_STUB}, {"REPO": "", "SHA": "", **env}, cwd=tmp_path)
+def test_release_scripts_need_the_repository_and_the_commit(tmp_path: Path, script: str, env: dict[str, str]) -> None:
+    result, _ = _run(script, [], tmp_path, {"gh": GH_STUB}, {"REPO": "", "SHA": "", **env}, cwd=tmp_path)
     assert result.returncode == 2
     assert "usage" in result.stderr
 
@@ -689,3 +690,57 @@ def test_install_timing_writes_to_a_relative_outdir(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert {k for k in _metrics(tmp_path / "out") if k.endswith("_s")} == {"venv_s", "chakra_s", "param_s", "hta_s"}
+
+
+# `gh release view` fails, as for a missing release, unless STUB_RELEASE_EXISTS is set.
+RELEASE_GH_STUB = """if [ "$1 $2" = "release view" ] && [ -z "${STUB_RELEASE_EXISTS:-}" ]; then exit 1; fi"""
+
+
+def _create_release(
+    tmp_path: Path, sha: str, env: dict[str, str] | None = None
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    run_env = {"REPO": "mlcommons/chakra", "SHA": sha, **(env or {})}
+    return _run("create_release.sh", [], tmp_path, {"gh": RELEASE_GH_STUB}, run_env, cwd=tmp_path / "work")
+
+
+def test_create_release_generates_notes_since_the_previous_version_tag(tmp_path: Path) -> None:
+    # The tags in between are not versions, and v1.0.9 is older than v1.0.10: the notes start at v1.0.10.
+    work = _tag_repo(tmp_path, "v1.0.9", "v1.0.10", "latest", "v1.1-rc1")
+    sha = _merge(work, "fix")
+    _git(work, "tag", "-a", "v1.0.11", "-m", "v1.0.11", sha)
+    result, calls = _create_release(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        "gh release view v1.0.11 --repo mlcommons/chakra",
+        "gh release create v1.0.11 --repo mlcommons/chakra --verify-tag --title v1.0.11 --generate-notes"
+        " --notes-start-tag v1.0.10",
+    ]
+
+
+def test_create_release_leaves_a_tag_that_has_a_release(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix")
+    _git(work, "tag", "-a", "v1.0.1", "-m", "v1.0.1", sha)
+    result, calls = _create_release(tmp_path, sha, {"STUB_RELEASE_EXISTS": "1"})
+    assert result.returncode == 0, result.stderr
+    assert "already has a release" in result.stdout
+    assert calls == ["gh release view v1.0.1 --repo mlcommons/chakra"]
+
+
+def test_create_release_without_a_previous_version_tag_has_no_start_tag(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path)
+    sha = _merge(work, "first")
+    _git(work, "tag", "-a", "v1.0.0", "-m", "v1.0.0", sha)
+    result, calls = _create_release(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert calls[-1] == "gh release create v1.0.0 --repo mlcommons/chakra --verify-tag --title v1.0.0 --generate-notes"
+
+
+def test_create_release_stops_when_the_commit_has_no_version_tag(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix")
+    _git(work, "tag", "-a", "nightly", "-m", "nightly", sha)
+    result, calls = _create_release(tmp_path, sha)
+    assert result.returncode == 1
+    assert "nothing to release" in result.stdout
+    assert calls == []
