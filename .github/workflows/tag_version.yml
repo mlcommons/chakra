@@ -1,0 +1,34 @@
+name: Tag version
+
+# Tags each change that enters main with the next version vX.Y.Z. setuptools-scm reads the version from these tags.
+# A pull request labelled "major" or "minor" raises that part of the version; any other change raises the patch number.
+# Every pull request merged since the newest tag counts, so a label is not lost when merges share one run.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: tag-version
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    # Only the main repository tags. Forks keep the tags they fetch from it.
+    # Only main: a run started by hand on another branch would tag a commit that main does not have.
+    if: github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Tag the head of main with the next version
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+      run: scripts/tag_version.sh

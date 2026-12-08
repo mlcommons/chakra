@@ -1,6 +1,6 @@
 """Behaviour tests for the shell scripts in scripts/.
 
-Each script runs with fake programs (docker, act, uv, uname, pgrep) first on PATH. A fake program writes its
+Each script runs with fake programs (docker, act, uv, gh, uname, pgrep) first on PATH. A fake program writes its
 arguments to a log, so a test can check what the script did, in what order, without Docker or network.
 """
 
@@ -343,3 +343,160 @@ def test_act_stops_when_the_docker_context_cannot_be_read(tmp_path: Path) -> Non
     result, calls = _run("act.sh", [], tmp_path, ACT_STUBS, {"STUB_CONTEXT_FAILS": "1"})
     assert result.returncode != 0
     assert _no_cleanup_and_no_act(calls)
+
+
+GH_STUB = """commit=${2#*/commits/}
+cat "$LABELS/${commit%/pulls}" 2>/dev/null || true"""
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=_clean_env()
+    )
+    return result.stdout.strip()
+
+
+def _tag_repo(tmp_path: Path, *tags: str) -> Path:
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, env=_clean_env())
+    subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True, capture_output=True, env=_clean_env())
+    _git(work, "config", "user.name", "dev")
+    _git(work, "config", "user.email", "dev@example.com")
+    for tag in ("start", *tags):
+        _git(work, "commit", "-q", "--allow-empty", "-m", tag)
+        if tag != "start":
+            _git(work, "tag", "-a", tag, "-m", tag)
+    _git(work, "push", "-q", "--follow-tags", "origin", "HEAD:main")
+    (tmp_path / "labels").mkdir()
+    return work
+
+
+def _merge(work: Path, name: str, *labels: str) -> str:
+    # A pull request branch from main, merged with a merge commit and pushed. Return the merge commit.
+    _git(work, "checkout", "-q", "-b", name, "main")
+    _git(work, "commit", "-q", "--allow-empty", "-m", f"work in {name}")
+    _git(work, "checkout", "-q", "main")
+    _git(work, "merge", "-q", "--no-ff", "-m", f"Merge pull request {name}", name)
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    sha = _git(work, "rev-parse", "HEAD")
+    (work.parent / "labels" / sha).write_text(" ".join(labels))
+    return sha
+
+
+def _tag_version(tmp_path: Path, sha: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    env = {"REPO": "mlcommons/chakra", "SHA": sha, "LABELS": str(tmp_path / "labels")}
+    return _run("tag_version.sh", [], tmp_path, {"gh": GH_STUB}, env, cwd=tmp_path / "work")
+
+
+def _origin_tags(tmp_path: Path, sha: str) -> list[str]:
+    return _git(tmp_path / "origin.git", "tag", "--points-at", sha).split()
+
+
+def test_tag_version_tags_an_unlabelled_merge_with_the_next_patch(tmp_path: Path) -> None:
+    # v1.0.10 is newer than v1.0.9: the tags compare as version numbers, not as text.
+    work = _tag_repo(tmp_path, "v1.0.9", "v1.0.10")
+    sha = _merge(work, "fix")
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert _origin_tags(tmp_path, sha) == ["v1.0.11"]
+    assert _git(tmp_path / "origin.git", "cat-file", "-t", "v1.0.11") == "tag"  # annotated
+
+
+@pytest.mark.parametrize(
+    ("labels", "tag"),
+    [
+        (["minor"], "v1.5.0"),
+        (["documentation", "major"], "v2.0.0"),
+        (["minor", "major"], "v2.0.0"),
+        (["minor-fix", "majority"], "v1.4.3"),  # only the whole words count
+    ],
+)
+def test_tag_version_raises_the_part_the_label_names(tmp_path: Path, labels: list[str], tag: str) -> None:
+    work = _tag_repo(tmp_path, "v1.4.2")
+    sha = _merge(work, "change", *labels)
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert _origin_tags(tmp_path, sha) == [tag]
+
+
+def test_tag_version_asks_only_for_the_pull_request_merged_as_each_commit(tmp_path: Path) -> None:
+    # The API also lists open pull requests whose branch contains the commit. Their labels must not count.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix")
+    result, calls = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    query = f'select(.merged_at != null and .merge_commit_sha == "{sha}")'
+    assert calls == [
+        f'gh api repos/mlcommons/chakra/commits/{sha}/pulls --jq [.[] | {query} | .labels[].name] | join(" ")'
+    ]
+
+
+def test_tag_version_leaves_a_commit_that_has_a_version_tag(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix")
+    _git(work, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+    result, calls = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert "already has a version tag" in result.stdout
+    assert calls == []
+
+
+def test_tag_version_never_tags_below_the_1_0_0_on_pypi(tmp_path: Path) -> None:
+    # mlcommons/chakra has an old v0.0.4. Without a release tag by hand the next tag would be v0.0.5.
+    work = _tag_repo(tmp_path, "v0.0.4")
+    sha = _merge(work, "fix")
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 1
+    assert "has to tag the first release by hand" in result.stdout
+    assert _origin_tags(tmp_path, sha) == []
+
+
+def test_tag_version_counts_every_merge_since_the_newest_tag(tmp_path: Path) -> None:
+    # GitHub keeps only the newest waiting run, so one run can see two merges. The label of the first one still counts.
+    work = _tag_repo(tmp_path, "v1.4.2")
+    _merge(work, "feature", "minor")
+    sha = _merge(work, "fix")
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert _origin_tags(tmp_path, sha) == ["v1.5.0"]
+
+
+def test_tag_version_starts_from_the_tag_its_previous_run_made(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.9")
+    first = _merge(work, "a")
+    _tag_version(tmp_path, first)
+    second = _merge(work, "b")
+    result, _ = _tag_version(tmp_path, second)
+    assert result.returncode == 0, result.stderr
+    assert _origin_tags(tmp_path, first) == ["v1.0.10"]
+    assert _origin_tags(tmp_path, second) == ["v1.0.11"]
+
+
+def test_tag_version_ignores_other_tags_and_tags_outside_main(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0", "latest", "v9.9", "v10-rc1", "v01.2.3", "v4.0.0-beta")
+    _git(work, "checkout", "-q", "-b", "side")
+    _git(work, "commit", "-q", "--allow-empty", "-m", "side")
+    _git(work, "tag", "-a", "v7.0.0", "-m", "v7.0.0")
+    _git(work, "push", "-q", "origin", "v7.0.0")
+    _git(work, "checkout", "-q", "main")
+    sha = _merge(work, "fix")
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert _origin_tags(tmp_path, sha) == ["v1.0.1"]
+
+
+def test_tag_version_stops_when_no_version_tag_exists(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path)
+    sha = _merge(work, "fix")
+    result, _ = _tag_version(tmp_path, sha)
+    assert result.returncode == 1
+    assert "has to create the first one" in result.stdout
+    assert _git(tmp_path / "origin.git", "tag") == ""
+
+
+@pytest.mark.parametrize("env", [{"REPO": "mlcommons/chakra"}, {"SHA": "abc"}])
+def test_tag_version_needs_the_repository_and_the_commit(tmp_path: Path, env: dict[str, str]) -> None:
+    result, _ = _run("tag_version.sh", [], tmp_path, {"gh": GH_STUB}, {"REPO": "", "SHA": "", **env}, cwd=tmp_path)
+    assert result.returncode == 2
+    assert "usage" in result.stderr

@@ -1,11 +1,11 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=61", "setuptools-scm==10.3.4", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mlc-chakra"
 requires-python = ">=3.11"
-version = "1.0.0"
+dynamic = ["version"]
 readme = "README.md"
 license = {file = "LICENSE.md"}
 authors = [
@@ -24,7 +24,11 @@ Homepage = "https://github.com/mlcommons/chakra"
 Documentation = "https://github.com/mlcommons/chakra/README.md"
 Repository = "https://github.com/mlcommons/chakra.git"
 
+# The version comes from the newest git tag vX.Y.Z (see .github/workflows/tag_version.yml).
+[tool.setuptools_scm]
+
 [tool.setuptools.package-dir]
+"chakra.version" = "src/version"
 "chakra.schema.protobuf" = "schema/protobuf"
 "chakra.src.converter" = "src/converter"
 "chakra.src.generator" = "src/generator"
@@ -111,3 +115,9 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
+# Rebuild the editable install when the commit or the tags change, so that its version (from setuptools-scm) is current.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { git = { commit = true, tags = true } },
+]

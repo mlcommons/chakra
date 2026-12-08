@@ -128,7 +128,7 @@ Tested with OrbStack on an Apple silicon Mac (November 2026), and with Docker En
 
 ## Shell scripts
 
-Shell scripts live in `scripts/`. `just lint-scripts` checks them with shellcheck. The tests in `tests/test_scripts.py` run each script with fake `docker`, `act`, and `uv` programs. They need neither Docker nor a network, except the slow tests.
+Shell scripts live in `scripts/`. `just lint-scripts` checks them with shellcheck. The tests in `tests/test_scripts.py` run each script with fake `docker`, `act`, `uv`, and `gh` programs. They need neither Docker nor a network, except the slow tests.
 
 ## The classic setup
 

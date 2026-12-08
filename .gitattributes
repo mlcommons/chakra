@@ -1,0 +1,2 @@
+# git archive (and GitHub's zip downloads) fill in .git_archival.txt, so that setuptools-scm finds the version there.
+.git_archival.txt export-subst
