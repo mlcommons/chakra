@@ -1,13 +1,6 @@
 name: Install timing
 
 on:
-  push:
-    branches:
-      - docs/issue-236-clean-install-baseline-after-dependency-changes
-    paths:
-      - .github/workflows/install_timing.yml
-      - scripts/install_timing.sh
-      - scripts/install_timing_summary.py
   workflow_dispatch:
 
 permissions:
