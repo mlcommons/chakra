@@ -62,7 +62,7 @@ fi
 # 2. Import the generated modules with the newest protobuf, then with the lowest one that pyproject.toml allows.
 check='import chakra.schema.protobuf.et_def_pb2, chakra.schema.protobuf.storage_pb2'
 "$python" -I -c "$check"
-floor=$("$python" -I -c "import re; from importlib.metadata import requires; print(next(re.search(r'>=([0-9.]+)', r).group(1) for r in requires('mlc-chakra') if r.startswith('protobuf')))")
+floor=$("$python" -I scripts/protobuf_floor.py)
 uv pip install --quiet --python "$python" "protobuf==$floor"
 "$python" -I -c "$check"
 

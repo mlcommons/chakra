@@ -4,9 +4,11 @@ Each script runs with fake programs (docker, act, uv, gh, uname, pgrep) first on
 arguments to a log, so a test can check what the script did, in what order, without Docker or network.
 """
 
+import importlib.util
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -67,7 +69,7 @@ def test_every_script_is_an_executable_bash_script() -> None:
 
 UV_STUB = """case "$*" in
     *"${STUB_FAIL_ON:-NEVER_MATCHES}"*) exit 1 ;;
-    *importlib.metadata*) echo 6.31.1 ;;
+    *protobuf_floor.py*) echo 6.31.1 ;;
 esac"""
 
 
@@ -76,7 +78,7 @@ def test_proto_smoke_imports_with_the_newest_and_then_the_lowest_protobuf(tmp_pa
     assert result.returncode == 0, result.stderr
     assert len(calls) == 3
     assert calls[0].startswith("uv run python -c import chakra.schema.protobuf.et_def_pb2")
-    assert "importlib.metadata" in calls[1]
+    assert calls[1] == "uv run python scripts/protobuf_floor.py"
     assert calls[2].startswith("uv run --with protobuf==6.31.1 python -c import chakra.schema.protobuf.et_def_pb2")
 
 
@@ -89,6 +91,29 @@ def test_proto_smoke_stops_at_the_first_failing_import(tmp_path: Path) -> None:
     result, calls = _run("proto_smoke.sh", [], tmp_path, {"uv": UV_STUB}, {"STUB_FAIL_ON": "import chakra"})
     assert result.returncode != 0
     assert len(calls) == 1
+
+
+def _protobuf_floor() -> Callable[[list[str]], str]:
+    spec = importlib.util.spec_from_file_location("protobuf_floor", SCRIPTS / "protobuf_floor.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.protobuf_floor
+
+
+def test_protobuf_floor_reads_the_lower_bound_in_any_order() -> None:
+    floor = _protobuf_floor()
+    assert floor(["graphviz", "protobuf<8,>=6.31.1"]) == "6.31.1"
+    assert floor(["protobuf>=6.31.1,<8", "pydot"]) == "6.31.1"
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [["protobuf<8,>=6.31"], ["protobuf<8"], ["protobuf>=6.31.1.post1"], ["protobuf-stubs>=1.0.0"], []],
+)
+def test_protobuf_floor_rejects_a_missing_or_short_lower_bound(requirements: list[str]) -> None:
+    with pytest.raises(ValueError):
+        _protobuf_floor()(requirements)
 
 
 def _git_repo(tmp_path: Path) -> Path:
