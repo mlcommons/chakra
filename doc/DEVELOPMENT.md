@@ -56,7 +56,7 @@ flowchart LR
 
 Run `just` to see the list.
 
-CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just <recipe>`. So CI and your computer run the same commands.
+CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just <recipe>`. So CI and your computer run the same commands. Lint, tests and the clean install run on every pull request. They also run on each push to `main`. That run shows if `main` passes.
 
 | Recipe | What it does | CI workflow that runs it |
 |---|---|---|
