@@ -7,7 +7,8 @@
 #      check that chakra.version.__version__ is the version setuptools-scm works out for this checkout
 #   2. run all six tools with --help (exit code 0)
 #   3. import the generated protobuf modules in a fresh interpreter
-#   4. run chakra_trace_link and chakra_converter on the simple_onerank fixture (traces collected on a GPU)
+#   4. run chakra_trace_link, chakra_converter and chakra_jsonizer on the simple_onerank fixture
+#      (traces collected on a GPU)
 #   5. install the lowest protobuf that the package allows, and repeat steps 2 to 4
 #
 # After each tool runs we check: exit code 0, the output exists and decodes, no ERROR/CRITICAL
@@ -183,7 +184,7 @@ fi
 [[ ${#SETS[@]} -gt 0 ]] || fail "fixture contains no trace sets"
 echo "Trace sets: ${SETS[*]}"
 
-# Link and convert one trace set (a directory with host.0.json and device.0.json), checking every output.
+# Link, convert and jsonize one trace set (a directory with host.0.json and device.0.json), checking every output.
 # $2 names the pass, as for check_help.
 run_trace_set() {
     local set="$1"
@@ -195,6 +196,7 @@ run_trace_set() {
     local linked="${dir}/linked.${pass}.json"
     local et_out="${dir}/chakra.${pass}.et"
     local debug_log="${dir}/debug.${pass}.log"
+    local json_out="${dir}/chakra.${pass}.json"
 
     step "[${set}, ${pass} protobuf] chakra_trace_link"
     run_logged "${set}_${pass}_trace_link" "${BIN}/chakra_trace_link" \
@@ -228,6 +230,27 @@ while decodeMessage(et, node):
     nodes += 1
 assert nodes > 0, "the .et file contains 0 nodes"
 print(f"ok: .et decodes, {nodes} nodes")
+EOF
+
+    # The jsonizer is the only tool that uses google.protobuf.json_format.
+    step "[${set}, ${pass} protobuf] chakra_jsonizer"
+    run_logged "${set}_${pass}_jsonizer" "${BIN}/chakra_jsonizer" \
+        --input_filename "${et_out}" --output_filename "${json_out}"
+    check_logs "${set}_${pass}_jsonizer" "${LOGS}/${set}_${pass}_jsonizer.log"
+    "${VPY}" -I - "${json_out}" <<'EOF' || fail "${set}: jsonizer output is not JSON objects with nodes"
+import json
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+decoder, space = json.JSONDecoder(), re.compile(r"\s*")
+objects, index = 0, space.match(text).end()
+while index < len(text):  # the jsonizer writes one object after the other, with no separator
+    _, index = decoder.raw_decode(text, index)
+    index = space.match(text, index).end()
+    objects += 1
+assert objects > 1, f"the jsonizer wrote {objects} object(s): no node after the metadata"
+print(f"ok: jsonizer output parses, {objects - 1} nodes")
 EOF
 }
 
