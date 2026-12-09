@@ -56,7 +56,7 @@ flowchart LR
 
 Run `just` to see the list.
 
-CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just <recipe>`. So CI and your computer run the same commands.
+CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just <recipe>`. So CI and your computer run the same commands. Lint, tests and the clean install run on every pull request. They also run on each push to `main`. That run shows if `main` passes.
 
 | Recipe | What it does | CI workflow that runs it |
 |---|---|---|
@@ -66,11 +66,11 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just lint-scripts` | Lints the shell scripts in `scripts/` with shellcheck. | - |
 | `just types` | Type checks with pyright. | `python_lint.yml` |
 | `just test` | Runs the unit tests. Add pytest options after the name, for example `just test -k trace_link`. | `python_tests.yml` |
-| `just test-slow` | Runs the slow tests. They need a network. They build the package as an editable install, and as a wheel that has a file left out. They also check that `just proto-check` catches a changed `.proto` file. | - |
+| `just test-slow` | Runs the slow tests. They need a network. They build the package as an editable install, as a wheel that has a file left out, and as a wheel whose version does not come from the git tag. They also check that `just proto-check` catches a changed `.proto` file. | - |
 | `just gen-proto` | Generates the protobuf modules in `schema/protobuf/` from the `.proto` files. It needs a network. | - |
 | `just proto-check` | Generates the protobuf modules in a temporary folder and compares them with the committed ones. It writes nothing. | `python_tests.yml` |
 | `just proto-smoke` | Imports the generated protobuf modules with the newest and the oldest allowed protobuf. | `python_tests.yml` |
-| `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. The other checks use the editable install. | - |
+| `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
 | `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
