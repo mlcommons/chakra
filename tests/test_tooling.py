@@ -151,8 +151,8 @@ def test_dev_group_pins_equal_requirements_dev() -> None:
     assert pins == _requirements_dev()
 
 
-# install_baseline.yml measures the install as it was before #233, which had no uv (#236).
-SETUP_PYTHON_WORKFLOWS = {"install_baseline.yml"}
+# It installs as USER_GUIDE.md says, with python3 and no uv (#236).
+SETUP_PYTHON_WORKFLOWS = {"install_timing.yml"}
 
 
 @COUPLED
