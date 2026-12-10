@@ -2,6 +2,8 @@ name: Install timing
 
 on:
   workflow_dispatch:
+  push:
+    branches: [docs/issue-236-clean-install-baseline-after-dependency-changes]
 
 permissions:
   contents: read
