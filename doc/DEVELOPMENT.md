@@ -71,7 +71,7 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just proto-check` | Generates the protobuf modules in a temporary folder and compares them with the committed ones. It writes nothing. | `python_tests.yml` |
 | `just proto-smoke` | Imports the generated protobuf modules with the newest and the oldest allowed protobuf. | `python_tests.yml` |
 | `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
-| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
+| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
 | `just act` | Runs one workflow in Docker. Add a file name from `.github/workflows/`. The default is `python_lint.yml`. | - |
@@ -152,6 +152,17 @@ After you change a `.proto` file, run `scripts/gen_proto.sh` and commit the resu
 `just` runs `uv` with Python 3.11, the version that CI uses. `uv` installs it for you. If you run `uv` yourself, add `--python 3.11`.
 
 We do not ship a `.python-version` file. Your pyenv or mise setup stays as it is.
+
+## Version bounds
+
+This table says why each bound is what it is, and what to change with it.
+
+| Bound | Why | Change it together with |
+|---|---|---|
+| `requires-python = ">=3.11"` in `pyproject.toml` | `traceinsight` (the package that replaced the pinned HTA), protobuf 7.x and `grpcio-tools` 1.83 and later need Python 3.10 or later. The floor is 3.11, not 3.10, for two reasons. CPython 3.10 stopped getting security fixes in October 2026, and 3.11 gets them until October 2027. pandas 3 also needs 3.11. | `UV_PYTHON` in the `justfile`, `target-version` of ruff, the Python versions in `clean_install_tests.yml` and `install_baseline.yml`, the Python 3.11 in `tests/test_tooling.py`, the Python 3.11 text in the docs, and `uv.lock` (run `uv lock`). |
+| `protobuf>=6.31.1` in `pyproject.toml` | The committed `*_pb2.py` files are gencode 6.31.1. Protobuf does not allow new generated code with an older runtime ([#258](https://github.com/mlcommons/chakra/pull/258)). | Raise it whenever you raise `GRPCIO_TOOLS` in `scripts/gen_proto.sh`. Run `just gen-proto`, then raise this bound to the new gencode version. You can raise the bound alone. `just proto-smoke` fails when the generated code is newer than the bound. |
+| `protobuf<8` in `pyproject.toml` | [#258](https://github.com/mlcommons/chakra/pull/258) took the bound from the protobuf documentation: generated code from version 3.20.0 on stays supported until at least 8.x.y. | Raise it, then check that every job of `clean_install_tests.yml` passes. |
+| `grpcio-tools==1.80.0` in `scripts/gen_proto.sh` | It is not a dependency of the package. Its `protoc` makes the committed generated code. A fixed version stops that code from changing by itself ([#258](https://github.com/mlcommons/chakra/pull/258)). | The `protobuf` lower bound, as in the row above. |
 
 ## Secrets
 

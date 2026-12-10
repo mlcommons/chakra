@@ -8,5 +8,5 @@ cd "$(dirname "$0")/.."
 
 check='import chakra.schema.protobuf.et_def_pb2, chakra.schema.protobuf.storage_pb2'
 uv run python -c "$check"
-floor=$(uv run python -c "import re; from importlib.metadata import requires; print(next(re.search(r'>=([0-9.]+)', r).group(1) for r in requires('mlc-chakra') if r.startswith('protobuf')))")
+floor=$(uv run python scripts/protobuf_floor.py)
 uv run --with "protobuf==$floor" python -c "$check"

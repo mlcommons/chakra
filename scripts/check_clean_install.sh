@@ -7,7 +7,9 @@
 #      check that chakra.version.__version__ is the version setuptools-scm works out for this checkout
 #   2. run all six tools with --help (exit code 0)
 #   3. import the generated protobuf modules in a fresh interpreter
-#   4. run chakra_trace_link and chakra_converter on the simple_onerank fixture (traces collected on a GPU)
+#   4. run chakra_trace_link, chakra_converter and chakra_jsonizer on the simple_onerank fixture
+#      (traces collected on a GPU)
+#   5. install the lowest protobuf that the package allows, and repeat steps 2 to 4
 #
 # After each tool runs we check: exit code 0, the output exists and decodes, no ERROR/CRITICAL
 # log line and no Traceback in stdout, stderr or debug.log. WARNING lines are counted, not fatal.
@@ -128,21 +130,31 @@ echo "chakra.version.__version__: ${installed}"
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Run every tool with --help"
-for tool in "${TOOLS[@]}"; do
-    [[ -x "${BIN}/${tool}" ]] || fail "${tool} is not installed in the venv"
-    run_logged "${tool}_help" "${BIN}/${tool}" --help >/dev/null
-    echo "ok: ${tool} --help"
-done
+# $1 names the pass, "newest" or "lowest" protobuf. It goes in the name of every log and output, so no pass overwrites
+# the files of another, and a file of one pass cannot satisfy the checks of the other.
+check_help() {
+    local pass="$1"
+    local tool
+    for tool in "${TOOLS[@]}"; do
+        [[ -x "${BIN}/${tool}" ]] || fail "${tool} is not installed in the venv"
+        run_logged "${tool}_${pass}_help" "${BIN}/${tool}" --help >/dev/null
+        echo "ok: ${tool} --help"
+    done
+}
+check_help newest
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Import the generated protobuf modules in a fresh interpreter"
-# Run from ${WORK} with -I so the source checkout cannot shadow the installed package.
-(
-    cd "${WORK}"
-    "${VPY}" -I - <<'EOF'
+check_protobuf_imports() {
+    # Run from ${WORK} with -I so the source checkout cannot shadow the installed package.
+    (
+        cd "${WORK}"
+        "${VPY}" -I - <<'EOF'
 import importlib
 import importlib.resources as resources
+from importlib.metadata import version
 
+print("protobuf", version("protobuf"))
 for module in ("chakra.schema.protobuf.et_def_pb2", "chakra.schema.protobuf.storage_pb2"):
     importlib.import_module(module)
     print("imported", module)
@@ -155,7 +167,9 @@ for name in ("et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi
 grpc_modules = [f.name for f in package_files.iterdir() if f.name.endswith("_pb2_grpc.py")]
 assert not grpc_modules, f"gRPC modules are in the installed package: {grpc_modules}"
 EOF
-) || fail "protobuf import check failed"
+    ) || fail "protobuf import check failed"
+}
+check_protobuf_imports
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Extract the fixture"
@@ -170,33 +184,36 @@ fi
 [[ ${#SETS[@]} -gt 0 ]] || fail "fixture contains no trace sets"
 echo "Trace sets: ${SETS[*]}"
 
-# Link and convert one trace set (a directory with host.0.json and device.0.json), checking every output.
+# Link, convert and jsonize one trace set (a directory with host.0.json and device.0.json), checking every output.
+# $2 names the pass, as for check_help.
 run_trace_set() {
     local set="$1"
+    local pass="$2"
     local dir="${WORK}/trace/${set}"
     local host_trace="${dir}/host.0.json"
     local device_trace="${dir}/device.0.json"
     [[ -f "${host_trace}" && -f "${device_trace}" ]] || fail "${set}: missing host.0.json or device.0.json"
+    local linked="${dir}/linked.${pass}.json"
+    local et_out="${dir}/chakra.${pass}.et"
+    local debug_log="${dir}/debug.${pass}.log"
+    local json_out="${dir}/chakra.${pass}.json"
 
-    step "[${set}] chakra_trace_link"
-    local linked="${dir}/linked.json"
-    run_logged "${set}_trace_link" "${BIN}/chakra_trace_link" \
+    step "[${set}, ${pass} protobuf] chakra_trace_link"
+    run_logged "${set}_${pass}_trace_link" "${BIN}/chakra_trace_link" \
         --rank 0 \
         --chakra-host-trace "${host_trace}" \
         --chakra-device-trace "${device_trace}" \
         --output-file "${linked}"
-    check_logs "${set}_trace_link" "${LOGS}/${set}_trace_link.log"
+    check_logs "${set}_${pass}_trace_link" "${LOGS}/${set}_${pass}_trace_link.log"
     [[ -s "${linked}" ]] || fail "${set}: trace_link did not produce ${linked}"
     "${VPY}" -I -c 'import json, sys; json.load(open(sys.argv[1]))' "${linked}" \
         || fail "${set}: linked trace is not valid JSON"
     echo "ok: linked trace parses as JSON"
 
-    step "[${set}] chakra_converter"
-    local et_out="${dir}/chakra.et"
-    local debug_log="${dir}/debug.log"
-    run_logged "${set}_converter" "${BIN}/chakra_converter" --log-filename "${debug_log}" \
+    step "[${set}, ${pass} protobuf] chakra_converter"
+    run_logged "${set}_${pass}_converter" "${BIN}/chakra_converter" --log-filename "${debug_log}" \
         PyTorch --input "${linked}" --output "${et_out}"
-    check_logs "${set}_converter" "${LOGS}/${set}_converter.log" "${debug_log}"
+    check_logs "${set}_${pass}_converter" "${LOGS}/${set}_${pass}_converter.log" "${debug_log}"
     [[ -s "${et_out}" ]] || fail "${set}: converter did not produce ${et_out}"
     "${VPY}" -I - "${et_out}" <<'EOF' || fail "${set}: converted .et does not decode or has no nodes"
 import sys
@@ -214,12 +231,55 @@ while decodeMessage(et, node):
 assert nodes > 0, "the .et file contains 0 nodes"
 print(f"ok: .et decodes, {nodes} nodes")
 EOF
+
+    # The jsonizer is the only tool that uses google.protobuf.json_format.
+    step "[${set}, ${pass} protobuf] chakra_jsonizer"
+    run_logged "${set}_${pass}_jsonizer" "${BIN}/chakra_jsonizer" \
+        --input_filename "${et_out}" --output_filename "${json_out}"
+    check_logs "${set}_${pass}_jsonizer" "${LOGS}/${set}_${pass}_jsonizer.log"
+    "${VPY}" -I - "${json_out}" <<'EOF' || fail "${set}: jsonizer output is not JSON objects with nodes"
+import json
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+decoder, space = json.JSONDecoder(), re.compile(r"\s*")
+objects, index = 0, space.match(text).end()
+while index < len(text):  # the jsonizer writes one object after the other, with no separator
+    _, index = decoder.raw_decode(text, index)
+    index = space.match(text, index).end()
+    objects += 1
+assert objects > 1, f"the jsonizer wrote {objects} object(s): no node after the metadata"
+print(f"ok: jsonizer output parses, {objects - 1} nodes")
+EOF
 }
 
 for set in "${SETS[@]}"; do
-    run_trace_set "${set}"
+    run_trace_set "${set}" newest
+done
+
+# ---------------------------------------------------------------------------------------------------------------------
+step "Install the lowest protobuf that the package allows"
+installed_protobuf() { "${VPY}" -I -c 'from importlib.metadata import version; print(version("protobuf"))'; }
+NEWEST="$(installed_protobuf)"
+# The lower bound is the version of the committed gencode (scripts/gen_proto.sh): a newer gencode needs a newer runtime.
+FLOOR="$("${VPY}" -I "${REPO_ROOT}/scripts/protobuf_floor.py")" || fail "no protobuf lower bound in the package"
+NEWEST_WARNINGS="${TOTAL_WARNINGS}"
+"${VPY}" -m pip install --quiet "protobuf==${FLOOR}"
+[[ "$(installed_protobuf)" == "${FLOOR}" ]] || fail "protobuf is $(installed_protobuf), expected ${FLOOR}"
+# pip installs the lowest protobuf even when another package needs a newer one, and only prints a warning.
+"${VPY}" -m pip check || fail "the lowest protobuf conflicts with another installed package"
+# The import check comes first: it prints a gencode/runtime VersionError, and check_help only logs it.
+step "Import the generated protobuf modules with protobuf ${FLOOR}"
+check_protobuf_imports
+step "Run every tool with --help, with protobuf ${FLOOR}"
+check_help lowest
+for set in "${SETS[@]}"; do
+    run_trace_set "${set}" lowest
 done
 
 # ---------------------------------------------------------------------------------------------------------------------
 step "Summary"
-echo "All checks passed on $("${VPY}" --version). Total WARNING lines (not fatal): ${TOTAL_WARNINGS}"
+echo "All checks passed on $("${VPY}" --version) with protobuf ${NEWEST} and ${FLOOR}."
+LOWEST_WARNINGS=$((TOTAL_WARNINGS - NEWEST_WARNINGS))
+echo "WARNING lines (not fatal): ${NEWEST_WARNINGS} with protobuf ${NEWEST}, ${LOWEST_WARNINGS} with ${FLOOR}"
