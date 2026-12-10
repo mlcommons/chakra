@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "install_timing_summary.py"
-OLD = {"recipe": "old-guide", "steps": "venv chakra param hta", "chakra_ref": "2ee864f3b6", "python": "PYTHON_FROZEN"}
-NEW = {"recipe": "new-guide", "steps": "venv chakra", "chakra_ref": "3e673f0", "python": "PYTHON_NOW"}
+OLD = {"recipe": "old-guide", "steps": "venv chakra param hta", "chakra_ref": "2ee864f3b6"}
+NEW = {"recipe": "new-guide", "steps": "venv chakra", "chakra_ref": "3e673f0"}
 
 
 def _write(folder: Path, name: str, values: dict[str, str]) -> None:

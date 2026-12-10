@@ -601,8 +601,7 @@ def _timing_env(tmp_path: Path) -> dict[str, str]:
     (pypi / "foo.json").write_text(json.dumps({"releases": {"1.0": release}}))
     return {
         "TIMING_TOOL": str(tool),
-        "PYTHON_FROZEN": str(python),
-        "PYTHON_NOW": str(python),
+        "PYTHON": str(python),
         "PYPI_JSON_URL": f"file://{pypi}/{{}}.json",
     }
 
@@ -681,3 +680,12 @@ def test_install_timing_rotates_the_variants_and_goes_on_after_a_failure(tmp_pat
         assert _metrics(out / f"round{round_}" / "after-today")["chakra_rc"] == "0"
         assert _metrics(out / f"round{round_}" / "before-now")["param_rc"] != "0"
     assert "python_version=3.11.18" in (out / "runner.txt").read_text()
+
+
+def test_install_timing_writes_to_a_relative_outdir(tmp_path: Path) -> None:
+    env = _timing_env(tmp_path)
+    result, _ = _run(
+        "install_timing.sh", ["run", "before-frozen", "out"], tmp_path, {"git": TIMING_GIT_STUB}, env, cwd=tmp_path
+    )
+    assert result.returncode == 0, result.stderr
+    assert {k for k in _metrics(tmp_path / "out") if k.endswith("_s")} == {"venv_s", "chakra_s", "param_s", "hta_s"}

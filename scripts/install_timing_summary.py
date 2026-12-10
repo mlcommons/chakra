@@ -30,7 +30,6 @@ INSTALLS = {
     "old-guide": "`USER_GUIDE.md` before #233: venv, Chakra, PARAM, HTA",
     "new-guide": "`USER_GUIDE.md` now: venv, `pip install .`",
 }
-PYTHONS = {"PYTHON_FROZEN": "setup-python", "PYTHON_NOW": "uv"}
 SHORT = {"before-frozen": "F", "before-now": "N", "after-today": "A"}
 NONE = "—"  # a step that the variant does not have
 
@@ -185,13 +184,12 @@ def settings(res: Results) -> list[str]:
                 INSTALLS.get(env.get("recipe", ""), env.get("recipe", "?")),
                 env.get("cutoff", "?"),
                 env.get("pip_version", "?"),
-                PYTHONS.get(env.get("python", ""), env.get("python", "?")),
             ]
         )
     images = ", ".join(sorted({r.get("runner_image", "").strip() for r in res.runners} - {""})) or "unknown"
     rounds = ", ".join(sorted({r.get("rounds", "?") for r in res.runners}))
     return [
-        table(["Variant", "Chakra", "Install", "PyPI cutoff", "pip", "Python"], "llllll", rows),
+        table(["Variant", "Chakra", "Install", "PyPI cutoff", "pip"], "lllll", rows),
         "",
         f"Runner image: {images}. Rounds per Python version: {rounds}, in a rotating order of the variants.",
     ]
@@ -291,7 +289,7 @@ DEFINITIONS = [
     "- **Change**: in each round, the wall time of the first variant minus the second. The median of these.",
     "- **Downloads**: files pip downloaded. With no cache, a file a later step needs again counts again.",
     "- **Counted**: every step and check exited with 0 and pip made no network retries.",
-    "- **Python**: setup-python is `PYTHON_FROZEN` (`actions/setup-python` in CI); uv is `PYTHON_NOW`.",
+    "- **Python**: the same interpreter for every variant (`actions/setup-python` in CI).",
     "",
     "</details>",
 ]

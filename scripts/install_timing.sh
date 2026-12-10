@@ -13,8 +13,7 @@
 # Each install writes env.txt, metrics.txt (exit code and seconds of each step, downloads), the logs and pip freeze.
 # A failed step is recorded and the next steps still run. The script exits with 1 when anything failed.
 #
-# Env:     PYTHON_FROZEN  interpreter for before-frozen (CI: actions/setup-python, as before #233)
-#          PYTHON_NOW     interpreter for the other variants (CI: uv, as in clean_install_tests.yml)
+# Env:     PYTHON         interpreter for every variant, as python3 in USER_GUIDE.md (CI: actions/setup-python)
 #          PYPI_JSON_URL  PyPI JSON API, {} is the project (default: https://pypi.org/pypi/{}/json)
 
 set -euo pipefail
@@ -43,24 +42,25 @@ now() { date +%s.%N; }
 run_step() {
     local name="$1" log="$2" timed="$3"
     shift 3
-    local rc=0 t0 t1
-    if [[ "${name}" != source && "${name}" != venv ]]; then
-        if [[ ! -f "${WORK}/chakra_env/bin/activate" ]]; then
-            echo "chakra_env is missing (step 1 failed)" >"${OUT}/${log}.log"
-            echo "${name}_rc=1" >>"${OUT}/metrics.txt"
-            return 0
-        fi
-        # shellcheck source=/dev/null
-        source "${WORK}/chakra_env/bin/activate"
+    local rc=0 t0 t1 activate="${WORK}/chakra_env/bin/activate"
+    if [[ "${name}" != source && "${name}" != venv && ! -f "${activate}" ]]; then
+        echo "chakra_env is missing (step 1 failed)" >"${OUT}/${log}.log"
+        echo "${name}_rc=1" >>"${OUT}/metrics.txt"
+        return 0
     fi
     t0="$(now)"
-    "$@" >"${OUT}/${log}.log" 2>&1 || rc=$?
+    # A subshell: the cd and the venv of a step do not carry over.
+    (
+        # shellcheck source=/dev/null
+        if [[ -f "${activate}" ]]; then source "${activate}"; fi
+        "$@"
+    ) >"${OUT}/${log}.log" 2>&1 || rc=$?
     t1="$(now)"
     echo "${name}_rc=${rc}" >>"${OUT}/metrics.txt"
     if [[ "${timed}" == timed ]]; then
         awk -v a="${t0}" -v b="${t1}" -v n="${name}" 'BEGIN { printf "%s_s=%.2f\n", n, b - a }' >>"${OUT}/metrics.txt"
-        if [[ "${name}" != venv && -f "${WORK}/chakra_env/bin/activate" ]]; then
-            pip freeze --all >"${OUT}/freeze_after_${log}.txt" 2>&1 || true
+        if [[ "${name}" != venv && -f "${activate}" ]]; then
+            "${WORK}/chakra_env/bin/pip" freeze --all >"${OUT}/freeze_after_${log}.txt" 2>&1 || true
         fi
     fi
 }
@@ -95,8 +95,8 @@ step_hta() {
         && pip install -v -e .
 }
 
-# Import the modules and start the two tools that need PARAM or HTA. Not timed.
-smoke() {
+# Import the modules and start the two tools that need PARAM or HTA. Not timed. A subshell, for the venv.
+smoke() (
     local modules="$1" rc
     if [[ ! -f "${WORK}/chakra_env/bin/activate" ]]; then
         echo "chakra_env is missing (step 1 failed)" >"${OUT}/smoke.log"
@@ -114,7 +114,7 @@ smoke() {
     rc=0
     chakra_trace_link --help >>"${OUT}/smoke.log" 2>&1 || rc=$?
     echo "smoke_trace_link_rc=${rc}" >>"${OUT}/metrics.txt"
-}
+)
 
 # Distinct files in pip's "Downloading <file>" lines. -v also shows the downloads of pip's build environment.
 downloads() { { grep -hoE '^ *Downloading [^ ]+\.(whl|tar\.gz|zip)' "$@" || true; } | awk '{print $2}' | sed 's#.*/##' | sort -u; }
@@ -206,16 +206,15 @@ runner_info() {
 
 # One install of one variant into OUTDIR.
 run_variant() {
-    local variant="$1" recipe imports python_var
+    local variant="$1" recipe imports
     OUT="$2"
     case "${variant}" in
-        before-frozen) recipe=old-guide REF="${BEFORE_REF}" CUTOFF="${BEFORE_CUTOFF}" python_var=PYTHON_FROZEN ;;
-        before-now) recipe=old-guide REF="${BEFORE_REF}" CUTOFF="${NOW_CUTOFF}" python_var=PYTHON_NOW ;;
-        after-today) recipe=new-guide REF="${AFTER_REF}" CUTOFF="${NOW_CUTOFF}" python_var=PYTHON_NOW ;;
+        before-frozen) recipe=old-guide REF="${BEFORE_REF}" CUTOFF="${BEFORE_CUTOFF}" ;;
+        before-now) recipe=old-guide REF="${BEFORE_REF}" CUTOFF="${NOW_CUTOFF}" ;;
+        after-today) recipe=new-guide REF="${AFTER_REF}" CUTOFF="${NOW_CUTOFF}" ;;
         *) fail "unknown variant: ${variant} (one of: ${VARIANTS[*]})" ;;
     esac
-    PYTHON="${!python_var:-}"
-    [[ -n "${PYTHON}" ]] || fail "${variant} needs ${python_var}, the Python to install with"
+    [[ -n "${PYTHON:-}" ]] || fail "set PYTHON, the Python to install with"
     if [[ "${recipe}" == old-guide ]]; then
         STEPS=(venv chakra param hta)
         imports="chakra.schema.protobuf.et_def_pb2, et_replay, hta"
@@ -241,7 +240,6 @@ run_variant() {
         fi
         echo "cutoff=${CUTOFF}"
         echo "pip_version=${PIP_VERSION}"
-        echo "python=${python_var}"
         echo "python_version=$(python_version "${PYTHON}")"
         echo "python_path=${PYTHON}"
         echo "date_utc=$(date -u +%FT%TZ)"
@@ -271,13 +269,11 @@ run_variant() {
 run_rounds() {
     local n="$1" out="$2" failed=0 r i variant order
     [[ "${n}" =~ ^[1-9][0-9]*$ ]] || fail "N must be a positive whole number: ${n}"
-    [[ -n "${PYTHON_FROZEN:-}" ]] || fail "set PYTHON_FROZEN, the Python for before-frozen"
-    [[ -n "${PYTHON_NOW:-}" ]] || fail "set PYTHON_NOW, the Python for the other variants"
+    [[ -n "${PYTHON:-}" ]] || fail "set PYTHON, the Python to install with"
     mkdir -p "${out}"
     [[ ! -e "${out}/runner.txt" ]] || fail "${out} already holds results"
     {
-        echo "python_version=$(python_version "${PYTHON_NOW}")"
-        echo "python_frozen_version=$(python_version "${PYTHON_FROZEN}")"
+        echo "python_version=$(python_version "${PYTHON}")"
         echo "rounds=${n}"
         runner_info
     } >"${out}/runner.txt"

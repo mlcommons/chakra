@@ -27,27 +27,17 @@ jobs:
       with:
         persist-credentials: false
 
-    # before-frozen installs as before #233, which had no uv.
-    - name: Setup Python ${{ matrix.python-version }} for before-frozen
-      id: frozen
+    # Every variant uses this Python, as python3 in USER_GUIDE.md.
+    - name: Setup Python ${{ matrix.python-version }}
+      id: setup
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Setup uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      with:
-        version: "0.13.12"
-
-    # The other variants use the Python of uv, as clean_install_tests.yml does.
     - name: Time the installs
       env:
-        PYTHON_FROZEN: ${{ steps.frozen.outputs.python-path }}
-        PYTHON_VERSION: ${{ matrix.python-version }}
-      run: |
-        uv python install "${PYTHON_VERSION}"
-        PYTHON_NOW="$(uv python find --managed-python "${PYTHON_VERSION}")" \
-            scripts/install_timing.sh rounds 6 "${RUNNER_TEMP}/timing"
+        PYTHON: ${{ steps.setup.outputs.python-path }}
+      run: scripts/install_timing.sh rounds 6 "${RUNNER_TEMP}/timing"
 
     - name: Upload the results
       if: always()
