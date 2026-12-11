@@ -5,10 +5,12 @@ arguments to a log, so a test can check what the script did, in what order, with
 """
 
 import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -184,13 +186,16 @@ def test_run_on_git_files_needs_patterns_and_a_command(tmp_path: Path, args: lis
 )
 def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Path) -> None:
     # `uv sync` installs the project in editable mode, and an editable install finds a file that the wheel does not
-    # hold. Here the .proto files are left out of the package data. Only a check of the built wheel sees it.
+    # hold. Here the .proto files are left out of the package data and of MANIFEST.in, which also adds files to the
+    # wheel (include-package-data). Only a check of the built wheel sees it.
     copy = _copy_checkout(tmp_path / "copy")
     pyproject = copy / "pyproject.toml"
     package_data = '"chakra.schema.protobuf" = ["et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi"]'
     assert package_data in pyproject.read_text()
     without_protos = '"chakra.schema.protobuf" = ["et_def_pb2.pyi", "storage_pb2.pyi"]'
     pyproject.write_text(pyproject.read_text().replace(package_data, without_protos))
+    manifest = copy / "MANIFEST.in"
+    manifest.write_text(manifest.read_text() + "global-exclude *.proto\n")
     result = subprocess.run(
         [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
     )
@@ -743,4 +748,49 @@ def test_create_release_stops_when_the_commit_has_no_version_tag(tmp_path: Path)
     result, calls = _create_release(tmp_path, sha)
     assert result.returncode == 1
     assert "nothing to release" in result.stdout
+    assert calls == []
+
+
+def _dist(tmp_path: Path, version: str, extra: tuple[str, ...] = ()) -> Path:
+    """Write a dist folder with an sdist that holds the package files and extra, and an empty wheel."""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    with tarfile.open(dist / f"mlc_chakra-{version}.tar.gz", "w:gz") as sdist:
+        for name in ("PKG-INFO", "pyproject.toml", "src/version/__init__.py", "mlc_chakra.egg-info/PKG-INFO", *extra):
+            info = tarfile.TarInfo(f"mlc_chakra-{version}/{name}")
+            sdist.addfile(info, io.BytesIO(b""))
+    (dist / f"mlc_chakra-{version}-py3-none-any.whl").write_bytes(b"")
+    return dist
+
+
+def test_check_dist_needs_the_folder_and_the_version(tmp_path: Path) -> None:
+    result, _ = _run("check_dist.sh", [str(tmp_path)], tmp_path)
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+
+
+@pytest.mark.parametrize("version", ["1.2.4", "1.2.3.dev1"])
+def test_check_dist_needs_the_sdist_and_the_wheel_of_the_version(tmp_path: Path, version: str) -> None:
+    dist = _dist(tmp_path, version)
+    result, calls = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert "expected only mlc_chakra-1.2.3.tar.gz and mlc_chakra-1.2.3-py3-none-any.whl" in result.stderr
+    assert calls == []
+
+
+def test_check_dist_refuses_another_file_next_to_them(tmp_path: Path) -> None:
+    dist = _dist(tmp_path, "1.2.3")
+    (dist / "mlc_chakra-1.2.2-py3-none-any.whl").write_bytes(b"")
+    result, _ = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert "mlc_chakra-1.2.2-py3-none-any.whl" in result.stderr
+
+
+@pytest.mark.parametrize("extra", [".github/workflows/release.yml", "tests/test_scripts.py", "justfile", "uv.lock"])
+def test_check_dist_refuses_an_sdist_with_files_that_do_not_build_the_package(tmp_path: Path, extra: str) -> None:
+    dist = _dist(tmp_path, "1.2.3", (extra,))
+    result, calls = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert f"mlc_chakra-1.2.3/{extra}" in result.stderr
+    assert "src/version/__init__.py" not in result.stderr
     assert calls == []
