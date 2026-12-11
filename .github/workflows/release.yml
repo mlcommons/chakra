@@ -1,43 +1,140 @@
-name: Tag version
+name: Release
 
-# Tags each change that enters main with the next version vX.Y.Z. setuptools-scm reads the version from these tags.
-# A pull request labelled "major" or "minor" raises that part of the version; any other change raises the patch number.
+# Releases a commit of main once its required checks pass: tags it with the next version vX.Y.Z, builds the sdist and
+# the wheel, checks them, publishes them to PyPI and creates the GitHub release. setuptools-scm reads the version from
+# the tag. scripts/release_gate.sh decides whether a commit is released, and scripts/tag_version.sh picks the number:
+# a pull request labelled "major" or "minor" raises that part of the version, any other change raises the patch.
 # Every pull request merged since the newest tag counts, so a label is not lost when merges share one run.
-# Each new tag then gets a GitHub release whose notes list the merged pull requests, grouped as .github/release.yml says.
+# PyPI trusts this file by its name, release.yml, in the environment pypi (Trusted Publishing). Keep both names.
 
 on:
+  # Each workflow that holds required checks starts this one when it ends. The gate waits until all of them passed.
+  workflow_run:
+    workflows: [Python Lint, Python Unit Tests, Clean Install Tests]
+    types: [completed]
+  # By hand, to release the head of main: the first release after its tag, or a run that failed.
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: read
+permissions: {}
 
+# One run at a time, so two runs cannot pick the same version. GitHub keeps only the newest waiting run: a commit whose
+# run gave way is released with the next commit that passes, or by a run started by hand.
 concurrency:
-  group: tag-version
+  group: release
   cancel-in-progress: false
 
 jobs:
   tag:
-    # Only the main repository tags. Forks keep the tags they fetch from it.
-    # Only main: a run started by hand on another branch would tag a commit that main does not have.
-    if: github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main'
+    # Only main of the main repository, and only after a push: a pull request, from a fork too, also ends these
+    # workflows.
+    if: >-
+      github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # push the tag
+      pull-requests: read  # read the labels
+      checks: read  # read the required checks
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      # The commit that the checks ran on, not a newer head of main.
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
+        ref: ${{ env.SHA }}
         fetch-depth: 0
 
-    - name: Tag the head of main with the next version
-      env:
-        GH_TOKEN: ${{ github.token }}
-        REPO: ${{ github.repository }}
-        SHA: ${{ github.sha }}
+    - name: Decide whether this commit is released
+      id: gate
+      run: scripts/release_gate.sh
+
+    - name: Tag the commit with the next version
+      if: steps.gate.outputs.release == 'true'
       run: scripts/tag_version.sh
 
-    # In this job, not in a workflow on tag pushes: a tag pushed with GITHUB_TOKEN starts no other workflow.
+    - name: Read the version from the tag
+      id: version
+      if: steps.gate.outputs.release == 'true'
+      run: |
+        tag=$(git tag --points-at "$SHA" --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+        echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    if: needs.tag.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        ref: v${{ env.VERSION }}
+        fetch-depth: 0  # setuptools-scm reads the version from the tag
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      with:
+        version: "0.13.12"
+
+    - name: Build the sdist and the wheel from it
+      run: uv build --out-dir dist
+
+    - name: Check the sdist and the wheel
+      run: scripts/check_dist.sh dist "$VERSION"
+
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mlc-chakra/${{ needs.tag.outputs.version }}/
+    permissions:
+      id-token: write  # Trusted Publishing: no PyPI token is stored
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      with:
+        name: dist
+        path: dist/
+
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+      with:
+        # A rerun finds the files that the first run uploaded. A version comes from one tag, and the v* tag ruleset
+        # stops a tag from moving, so a file that PyPI has already is this commit.
+        skip-existing: true
+
+  # Last, so a GitHub release means that PyPI has the version: create_release.sh skips a tag that has a release.
+  release:
+    needs: [tag, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+        fetch-depth: 0
+
+    # In this run, not in a workflow on tag pushes: a tag pushed with GITHUB_TOKEN starts no other workflow.
     - name: Create the GitHub release with generated notes
       env:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
-        SHA: ${{ github.sha }}
+        SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       run: scripts/create_release.sh
