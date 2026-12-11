@@ -359,6 +359,60 @@ def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
         assert re.search(cancel, text, re.MULTILINE), f"{name}: a push to main can cancel an older run on main"
 
 
+def _job(workflow: str, job: str) -> str:
+    """Return the lines of one job of a workflow."""
+    match = re.search(rf"^  {job}:\n((?:    .*\n|\n)*)", _workflow_texts()[workflow], re.MULTILINE)
+    assert match, f"{workflow} has no job {job}"
+    return match.group(1)
+
+
+@COUPLED
+def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
+    # The gate waits for every required check. A workflow missing here could be the last to end and start nothing.
+    texts = _workflow_texts()
+    names = set()
+    for name in REQUIRED_CHECK_WORKFLOWS:
+        title = re.search(r"^name: (.+)$", texts[name], re.MULTILINE)
+        assert title, f"{name} has no name"
+        names.add(title.group(1))
+    trigger = r"^  workflow_run:\n    workflows: \[(.*)\]\n    types: \[completed\]$"
+    started_by = re.search(trigger, texts["release.yml"], re.MULTILINE)
+    assert started_by, "release.yml does not start on workflow_run"
+    assert set(started_by.group(1).split(", ")) == names
+    # A pull request, from a fork too, also ends these workflows. Only a push to main of this repository releases.
+    guard = _job("release.yml", "tag")
+    for condition in (
+        "github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main'",
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ):
+        assert condition in guard, f"the tag job does not check {condition}"
+
+
+@COUPLED
+def test_release_publishes_with_trusted_publishing_only() -> None:
+    # PyPI trusts release.yml in the environment pypi. Only the publish job can ask for a token, and no token is stored.
+    text = _workflow_texts()["release.yml"]
+    assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
+    publish = _job("release.yml", "publish")
+    assert re.search(r"^      id-token: write", publish, re.MULTILINE)
+    assert text.count("id-token:") == 1
+    assert re.search(r"^      name: pypi$", publish, re.MULTILINE)
+    assert "secrets." not in text and "password" not in text
+
+
+def test_the_release_gate_watches_the_files_that_the_sdist_holds() -> None:
+    # A merge that changes only other files publishes nothing, so the two lists must agree.
+    manifest = (ROOT / "MANIFEST.in").read_text()
+    kept = set(re.findall(r"^graft (\w+)$", manifest, re.MULTILINE))
+    for files in re.findall(r"^include (.+)$", manifest, re.MULTILINE):
+        kept |= set(files.split())
+    packaged = re.search(r"^packaged=\((.*)\)$", (ROOT / "scripts" / "release_gate.sh").read_text(), re.MULTILINE)
+    assert packaged
+    assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
+
+
 @COUPLED
 def test_uv_workflows_refuse_a_stale_lock() -> None:
     for name in JUST_WORKFLOWS:

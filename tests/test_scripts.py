@@ -5,10 +5,12 @@ arguments to a log, so a test can check what the script did, in what order, with
 """
 
 import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -184,13 +186,16 @@ def test_run_on_git_files_needs_patterns_and_a_command(tmp_path: Path, args: lis
 )
 def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Path) -> None:
     # `uv sync` installs the project in editable mode, and an editable install finds a file that the wheel does not
-    # hold. Here the .proto files are left out of the package data. Only a check of the built wheel sees it.
+    # hold. Here the .proto files are left out of the package data and of MANIFEST.in, which also adds files to the
+    # wheel (include-package-data). Only a check of the built wheel sees it.
     copy = _copy_checkout(tmp_path / "copy")
     pyproject = copy / "pyproject.toml"
     package_data = '"chakra.schema.protobuf" = ["et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi"]'
     assert package_data in pyproject.read_text()
     without_protos = '"chakra.schema.protobuf" = ["et_def_pb2.pyi", "storage_pb2.pyi"]'
     pyproject.write_text(pyproject.read_text().replace(package_data, without_protos))
+    manifest = copy / "MANIFEST.in"
+    manifest.write_text(manifest.read_text() + "global-exclude *.proto\n")
     result = subprocess.run(
         [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
     )
@@ -423,9 +428,14 @@ def _tag_repo(tmp_path: Path, *tags: str) -> Path:
     return work
 
 
-def _merge(work: Path, name: str, *labels: str) -> str:
+def _merge(work: Path, name: str, *labels: str, path: str | None = None) -> str:
     # A pull request branch from main, merged with a merge commit and pushed. Return the merge commit.
+    # With path, the pull request changes that file. Without it, the pull request changes nothing.
     _git(work, "checkout", "-q", "-b", name, "main")
+    if path:
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text(f"{name}\n")
+        _git(work, "add", path)
     _git(work, "commit", "-q", "--allow-empty", "-m", f"work in {name}")
     _git(work, "checkout", "-q", "main")
     _git(work, "merge", "-q", "--no-ff", "-m", f"Merge pull request {name}", name)
@@ -546,7 +556,7 @@ def test_tag_version_stops_when_no_version_tag_exists(tmp_path: Path) -> None:
     assert _git(tmp_path / "origin.git", "tag") == ""
 
 
-@pytest.mark.parametrize("script", ["tag_version.sh", "create_release.sh"])
+@pytest.mark.parametrize("script", ["tag_version.sh", "create_release.sh", "release_gate.sh"])
 @pytest.mark.parametrize("env", [{"REPO": "mlcommons/chakra"}, {"SHA": "abc"}])
 def test_release_scripts_need_the_repository_and_the_commit(tmp_path: Path, script: str, env: dict[str, str]) -> None:
     result, _ = _run(script, [], tmp_path, {"gh": GH_STUB}, {"REPO": "", "SHA": "", **env}, cwd=tmp_path)
@@ -743,4 +753,207 @@ def test_create_release_stops_when_the_commit_has_no_version_tag(tmp_path: Path)
     result, calls = _create_release(tmp_path, sha)
     assert result.returncode == 1
     assert "nothing to release" in result.stdout
+    assert calls == []
+
+
+# The fake gh answers as `gh api ... --jq` would: the required checks one per line, then the check runs as name, status
+# and conclusion separated by tabs. test_release_gate_jq_filters_read_the_api_answers checks the filters themselves.
+GATE_GH_STUB = """case "$*" in
+*/rules/branches/main*) printf '%s\\n' "${STUB_REQUIRED-}" ;;
+*/check-runs*) printf '%s\\n' "${STUB_RUNS-}" ;;
+esac"""
+REQUIRED = "python-lint\npython-tests"
+PASSED = "python-lint\tcompleted\tsuccess\npython-tests\tcompleted\tsuccess\nAnalyze\tcompleted\tfailure"
+
+
+def _release_gate(
+    tmp_path: Path, sha: str, required: str = REQUIRED, runs: str = PASSED
+) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+    """Run release_gate.sh. Return the result, the gh calls and what it wrote to $GITHUB_OUTPUT."""
+    output = tmp_path / "github_output"
+    output.write_text("")
+    env = {"REPO": "mlcommons/chakra", "SHA": sha, "GITHUB_OUTPUT": str(output)}
+    env |= {"STUB_REQUIRED": required, "STUB_RUNS": runs}
+    result, calls = _run("release_gate.sh", [], tmp_path, {"gh": GATE_GH_STUB}, env, cwd=tmp_path / "work")
+    return result, calls, output.read_text()
+
+
+def test_release_gate_releases_a_packaged_change_once_the_required_checks_passed(tmp_path: Path) -> None:
+    # Analyze (CodeQL) failed, but it is not a required check.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix", path="src/converter/x.py")
+    result, calls, output = _release_gate(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert output == "release=true\n"
+    assert "Packaged files changed since v1.0.0" in result.stdout
+    rules = '.[] | select(.type == "required_status_checks" and .ruleset_source == "mlcommons/chakra")'
+    assert calls == [
+        f"gh api repos/mlcommons/chakra/rules/branches/main --jq {rules}"
+        " | .parameters.required_status_checks[].context",
+        f"gh api --paginate repos/mlcommons/chakra/commits/{sha}/check-runs?per_page=100"
+        ' --jq .check_runs[] | [.name, .status, (.conclusion // "")] | @tsv',
+    ]
+
+
+@pytest.mark.parametrize("path", ["doc/x.md", ".github/workflows/x.yml", "tests/test_x.py", "scripts/x.sh"])
+def test_release_gate_skips_a_merge_that_changes_no_packaged_file(tmp_path: Path, path: str) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "docs", path=path)
+    result, calls, output = _release_gate(tmp_path, sha)
+    assert result.returncode == 0, result.stderr
+    assert output == "release=false\n"
+    assert "No packaged file changed since v1.0.0" in result.stdout
+    assert calls == []
+
+
+def test_release_gate_counts_a_packaged_change_in_an_earlier_merge(tmp_path: Path) -> None:
+    # The run of the first merge gave way to the run of the second one. The second one still releases the change.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    _merge(work, "fix", path="schema/protobuf/x.proto")
+    sha = _merge(work, "docs", path="doc/x.md")
+    _, _, output = _release_gate(tmp_path, sha)
+    assert output == "release=true\n"
+
+
+def test_release_gate_releases_a_commit_that_has_its_version_tag(tmp_path: Path) -> None:
+    # The first release, tagged by hand, or a rerun after the tag was pushed: no packaged change is needed.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "docs", path="doc/x.md")
+    _git(work, "tag", "-a", "v1.1.0", "-m", "v1.1.0", sha)
+    result, _, output = _release_gate(tmp_path, sha)
+    assert output == "release=true\n"
+    assert "has the tag v1.1.0" in result.stdout
+
+
+def test_release_gate_skips_a_commit_that_a_newer_version_contains(tmp_path: Path) -> None:
+    # The checks of an older commit can end after a newer commit was released.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    older = _merge(work, "a", path="src/a.py")
+    newer = _merge(work, "b", path="src/b.py")
+    _git(work, "tag", "-a", "v1.0.1", "-m", "v1.0.1", newer)
+    result, calls, output = _release_gate(tmp_path, older)
+    assert output == "release=false\n"
+    assert "v1.0.1 is newer" in result.stdout
+    assert calls == []
+
+
+@pytest.mark.parametrize("tags", [(), ("v0.0.4",)])
+def test_release_gate_waits_for_the_first_release_tag(tmp_path: Path, tags: tuple[str, ...]) -> None:
+    # PyPI has 1.0.0, and mlcommons/chakra has an old v0.0.4. Neither that tag nor the next patch is ever released.
+    work = _tag_repo(tmp_path, *tags)
+    sha = _merge(work, "fix", path="src/x.py")
+    for sha_to_check in (sha, *(_git(work, "rev-list", "-n", "1", tag) for tag in tags)):
+        result, calls, output = _release_gate(tmp_path, sha_to_check)
+        assert output == "release=false\n"
+        assert "tags the first release by hand" in result.stdout
+        assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("runs", "release", "reason"),
+    [
+        (PASSED.replace("success", "skipped", 1), "true", "every required check passed"),
+        (PASSED.replace("success", "neutral", 1), "true", "every required check passed"),
+        ("python-lint\tcompleted\tsuccess", "false", "'python-tests' has not run"),
+        ("python-lint\tcompleted\tsuccess\npython-tests\tin_progress\t", "false", "'python-tests' is still running"),
+        (
+            "python-lint\tcompleted\tfailure\npython-tests\tcompleted\tsuccess",
+            "false",
+            "'python-lint' ended with failure",
+        ),
+        ("python-lint\tcompleted\tcancelled\npython-tests\tcompleted\tsuccess", "false", "ended with cancelled"),
+        ("python-lint-extra\tcompleted\tsuccess\npython-tests\tcompleted\tsuccess", "false", "'python-lint' has not"),
+    ],
+)
+def test_release_gate_needs_every_required_check_to_pass(tmp_path: Path, runs: str, release: str, reason: str) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix", path="src/x.py")
+    result, _, output = _release_gate(tmp_path, sha, runs=runs)
+    assert result.returncode == 0, result.stderr
+    assert output == f"release={release}\n"
+    assert reason in result.stdout
+
+
+def test_release_gate_stops_when_the_ruleset_requires_no_checks(tmp_path: Path) -> None:
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix", path="src/x.py")
+    result, _, output = _release_gate(tmp_path, sha, required="")
+    assert result.returncode == 1
+    assert "requires no checks" in result.stdout
+    assert output == ""
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+def test_release_gate_jq_filters_read_the_api_answers(tmp_path: Path) -> None:
+    # The answers have the shape of the GitHub API. The CLA check of the organization ruleset is left out.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix", path="src/x.py")
+    _, calls, _ = _release_gate(tmp_path, sha)
+    rules_filter, runs_filter = (call.split(" --jq ", 1)[1] for call in calls)
+    rules = [
+        {"type": "required_status_checks", "ruleset_source": "mlcommons",
+         "parameters": {"required_status_checks": [{"context": "MLC CLA Check"}]}},
+        {"type": "deletion", "ruleset_source": "mlcommons/chakra"},
+        {"type": "required_status_checks", "ruleset_source": "mlcommons/chakra",
+         "parameters": {"required_status_checks": [{"context": "python-lint"}, {"context": "clean-install (3.11)"}]}},
+    ]  # fmt: skip
+    runs = {
+        "total_count": 2,
+        "check_runs": [
+            {"name": "clean-install (3.11)", "status": "completed", "conclusion": "success"},
+            {"name": "python-lint", "status": "in_progress", "conclusion": None},
+        ],
+    }
+
+    def jq(query: str, answer: object) -> str:
+        return subprocess.run(
+            ["jq", "-r", query], input=json.dumps(answer), capture_output=True, text=True, check=True
+        ).stdout
+
+    assert jq(rules_filter, rules) == "python-lint\nclean-install (3.11)\n"
+    assert jq(runs_filter, runs) == "clean-install (3.11)\tcompleted\tsuccess\npython-lint\tin_progress\t\n"
+
+
+def _dist(tmp_path: Path, version: str, extra: tuple[str, ...] = ()) -> Path:
+    """Write a dist folder with an sdist that holds the package files and extra, and an empty wheel."""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    with tarfile.open(dist / f"mlc_chakra-{version}.tar.gz", "w:gz") as sdist:
+        for name in ("PKG-INFO", "pyproject.toml", "src/version/__init__.py", "mlc_chakra.egg-info/PKG-INFO", *extra):
+            info = tarfile.TarInfo(f"mlc_chakra-{version}/{name}")
+            sdist.addfile(info, io.BytesIO(b""))
+    (dist / f"mlc_chakra-{version}-py3-none-any.whl").write_bytes(b"")
+    return dist
+
+
+def test_check_dist_needs_the_folder_and_the_version(tmp_path: Path) -> None:
+    result, _ = _run("check_dist.sh", [str(tmp_path)], tmp_path)
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+
+
+@pytest.mark.parametrize("version", ["1.2.4", "1.2.3.dev1"])
+def test_check_dist_needs_the_sdist_and_the_wheel_of_the_version(tmp_path: Path, version: str) -> None:
+    dist = _dist(tmp_path, version)
+    result, calls = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert "expected only mlc_chakra-1.2.3.tar.gz and mlc_chakra-1.2.3-py3-none-any.whl" in result.stderr
+    assert calls == []
+
+
+def test_check_dist_refuses_another_file_next_to_them(tmp_path: Path) -> None:
+    dist = _dist(tmp_path, "1.2.3")
+    (dist / "mlc_chakra-1.2.2-py3-none-any.whl").write_bytes(b"")
+    result, _ = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert "mlc_chakra-1.2.2-py3-none-any.whl" in result.stderr
+
+
+@pytest.mark.parametrize("extra", [".github/workflows/release.yml", "tests/test_scripts.py", "justfile", "uv.lock"])
+def test_check_dist_refuses_an_sdist_with_files_that_do_not_build_the_package(tmp_path: Path, extra: str) -> None:
+    dist = _dist(tmp_path, "1.2.3", (extra,))
+    result, calls = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert f"mlc_chakra-1.2.3/{extra}" in result.stderr
+    assert "src/version/__init__.py" not in result.stderr
     assert calls == []

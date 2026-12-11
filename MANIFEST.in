@@ -1,0 +1,8 @@
+# setuptools-scm adds every file that git tracks to the sdist. Start from nothing and keep what builds the package.
+# scripts/release_gate.sh lists the same paths: a change to them is a change to the package.
+global-exclude *
+graft src
+graft schema
+include README.md LICENSE.md pyproject.toml setup.py
+graft *.egg-info
+global-exclude *.py[cod]
