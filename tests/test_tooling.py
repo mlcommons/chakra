@@ -359,6 +359,17 @@ def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
         assert re.search(cancel, text, re.MULTILINE), f"{name}: a push to main can cancel an older run on main"
 
 
+def test_the_release_gate_watches_the_files_that_the_sdist_holds() -> None:
+    # A merge that changes only other files publishes nothing, so the two lists must agree.
+    manifest = (ROOT / "MANIFEST.in").read_text()
+    kept = set(re.findall(r"^graft (\w+)$", manifest, re.MULTILINE))
+    for files in re.findall(r"^include (.+)$", manifest, re.MULTILINE):
+        kept |= set(files.split())
+    packaged = re.search(r"^packaged=\((.*)\)$", (ROOT / "scripts" / "release_gate.sh").read_text(), re.MULTILINE)
+    assert packaged
+    assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
+
+
 @COUPLED
 def test_uv_workflows_refuse_a_stale_lock() -> None:
     for name in JUST_WORKFLOWS:
