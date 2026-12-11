@@ -24,7 +24,7 @@ Homepage = "https://github.com/mlcommons/chakra"
 Documentation = "https://github.com/mlcommons/chakra/README.md"
 Repository = "https://github.com/mlcommons/chakra.git"
 
-# The version comes from the newest git tag vX.Y.Z (see .github/workflows/tag_version.yml).
+# The version comes from the newest git tag vX.Y.Z (see .github/workflows/release.yml).
 [tool.setuptools_scm]
 
 [tool.setuptools.package-dir]
