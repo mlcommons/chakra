@@ -1,0 +1,32 @@
+# Groups the pull requests in the notes that GitHub generates for a release (scripts/create_release.sh).
+# A pull request goes into the first category that has one of its labels.
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+  categories:
+    - title: Breaking changes
+      labels:
+        - major
+    - title: Features
+      labels:
+        - feature
+        - enhancement
+        - minor
+    - title: Fixes
+      labels:
+        - bug
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Packaging and dependencies
+      labels:
+        - packaging
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"
