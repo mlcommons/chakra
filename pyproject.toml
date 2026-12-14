@@ -101,6 +101,9 @@ reportMissingImports = false
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers"
+markers = [
+    "integration: tests that start real DataLoader worker processes or other child processes",
+]
 
 [tool.vulture]
 ignore_names = ["mock_process_thread"]
