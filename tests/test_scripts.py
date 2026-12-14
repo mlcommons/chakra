@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -241,6 +242,52 @@ def _copy_checkout(copy: Path) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True, env=_clean_env())
     subprocess.run(["git", "add", "-A"], cwd=copy, check=True, env=_clean_env())
     return copy
+
+
+# Slow: builds the package. It needs uv and a network.
+@pytest.mark.skipif(
+    os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
+    reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
+)
+def test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track(tmp_path: Path) -> None:
+    # MANIFEST.in only takes files out of the list that git gives. A graft or include reads the disk instead, and a
+    # local trace or .DS_Store under src/ would ship. Check the sdist, the wheel from it, and a wheel from the tree.
+    copy = _copy_checkout(tmp_path / "copy")
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "c",
+        ],
+        cwd=copy,
+        check=True,
+        env=_clean_env(),
+    )
+    _git(copy, "-c", "tag.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@localhost", "tag", "-a", "v1.2.3",
+         "-m", "v1.2.3")  # fmt: skip
+    strays = ["src/converter/leftover.et", "schema/protobuf/graph.dot", "src/trace_link/.DS_Store"]
+    for stray in strays:
+        (copy / stray).write_text("x\n")
+    assert _git(copy, "status", "--porcelain", "--ignored", *strays).count("\n") == len(strays) - 1
+    env = {k: v for k, v in _clean_env().items() if not k.startswith("SETUPTOOLS_SCM_PRETEND_VERSION")}
+    for args, out in ((["--out-dir", "dist"], "dist"), (["--wheel", "--out-dir", "tree"], "tree")):
+        subprocess.run(["uv", "build", "--quiet", *args, str(copy)], cwd=tmp_path, check=True, env=env)
+        for built in (tmp_path / out).glob("mlc_chakra-1.2.3*"):
+            if built.suffix == ".whl":
+                names = zipfile.ZipFile(built).namelist()
+            else:
+                with tarfile.open(built) as sdist:
+                    names = sdist.getnames()
+            leaked = [name for name in names if name.endswith(("leftover.et", "graph.dot", ".DS_Store"))]
+            assert not leaked, f"{built.name} holds {leaked}"
+    assert len(list((tmp_path / "dist").glob("mlc_chakra-1.2.3*"))) == 2
 
 
 # Slow: it needs a network.

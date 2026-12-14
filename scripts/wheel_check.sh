@@ -11,18 +11,20 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python="$work/venv/bin/python"
 
-# Build from a clean copy of the files that git tracks or could add, as CI builds from a clean checkout. A stale
-# build/ folder (setuptools reuses it) cannot leak into the wheel, and the repository stays clean.
+# Build from a clean copy of the files that `git ls-files` lists with the given options, as CI builds from a clean
+# checkout. A stale build/ folder (setuptools reuses it) cannot leak into the wheel, and the repository stays clean.
 copy_checkout() {
+    local dest=$1
+    shift
     while IFS= read -r -d '' file; do
         if [ -f "$file" ]; then
-            mkdir -p "$1/$(dirname "$file")"
-            cp -p "$file" "$1/$file"
+            mkdir -p "$dest/$(dirname "$file")"
+            cp -p "$file" "$dest/$file"
         fi
-    done < <(git ls-files -z --cached --others --exclude-standard)
+    done < <(git ls-files -z "$@")
 }
 source="$work/source"
-copy_checkout "$source"
+copy_checkout "$source" --cached --others --exclude-standard  # new files too
 if [ ! -f "$source/pyproject.toml" ]; then
     echo "wheel_check: could not copy the files. Run it in a git checkout." >&2
     exit 1
@@ -82,7 +84,7 @@ echo "wheel_check: the wheel $version is complete and works with protobuf $floor
 # then setuptools-scm, then the wheel name and METADATA. Build again in a new git repository with one annotated tag.
 # v1.2.3 is a throwaway number. It never leaves $work. The build above wrote into $source, so copy the files again.
 tagged="$work/tagged"
-copy_checkout "$tagged"
+copy_checkout "$tagged" --cached  # what git tracks, as a release build sees it: the sdist takes its files from git
 # The settings of the caller must not reach this build: a git hook sets GIT_INDEX_FILE, a global git config can sign
 # commits, and a pretend version hides the tag.
 isolated=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u SETUPTOOLS_SCM_PRETEND_VERSION

@@ -13,7 +13,8 @@ if [ -z "${REPO:-}" ] || [ -z "${SHA:-}" ]; then
 fi
 
 pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-# What MANIFEST.in puts in the sdist. A merge that changes none of these publishes nothing.
+# What the sdist holds (what git tracks, less what MANIFEST.in takes out), and MANIFEST.in itself. A merge that changes
+# none of these publishes nothing.
 packaged=(src schema README.md LICENSE.md pyproject.toml setup.py MANIFEST.in)
 
 decide() {

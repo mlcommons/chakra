@@ -1,5 +1,6 @@
 """Checks that the developer tooling files are correct and stay in step with each other."""
 
+import fnmatch
 import os
 import re
 import shutil
@@ -402,12 +403,16 @@ def test_release_publishes_with_trusted_publishing_only() -> None:
     assert "secrets." not in text and "password" not in text
 
 
-def test_the_release_gate_watches_the_files_that_the_sdist_holds() -> None:
-    # A merge that changes only other files publishes nothing, so the two lists must agree.
+@COUPLED
+def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> None:
+    # MANIFEST.in takes paths out of what git tracks, and the rest is the package. A merge that changes only paths
+    # outside it publishes nothing, so a new top-level path must be added to one of the two lists.
     manifest = (ROOT / "MANIFEST.in").read_text()
-    kept = set(re.findall(r"^graft (\w+)$", manifest, re.MULTILINE))
-    for files in re.findall(r"^include (.+)$", manifest, re.MULTILINE):
-        kept |= set(files.split())
+    pruned = set(re.findall(r"^prune (\S+)$", manifest, re.MULTILINE))
+    excluded = [pattern for line in re.findall(r"^exclude (.+)$", manifest, re.MULTILINE) for pattern in line.split()]
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode()
+    top_level = {path.split("/")[0] for path in listed.split("\0") if path}
+    kept = {path for path in top_level - pruned if not any(fnmatch.fnmatchcase(path, p) for p in excluded)}
     packaged = re.search(r"^packaged=\((.*)\)$", (ROOT / "scripts" / "release_gate.sh").read_text(), re.MULTILINE)
     assert packaged
     assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
@@ -473,6 +478,7 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_version_that_does_not_come_from_the_tag" in _recipe_body("test-slow")
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
+    assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
     # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.
     install = 'uv python install "$UV_PYTHON"\n'
