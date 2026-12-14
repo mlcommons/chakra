@@ -2,8 +2,9 @@
 # Tag a commit of main with the next version vX.Y.Z. setuptools-scm reads the version from these tags.
 # A pull request labelled "major" or "minor" raises that part of the version; any other change raises the patch number.
 # Every pull request merged since the newest tag counts, so a label is not lost when merges share one workflow run.
-# Usage: REPO=owner/name SHA=<commit> scripts/tag_version.sh
-# Run it in a full clone (all history and tags). It reads the labels with `gh api` (GH_TOKEN) and pushes to origin.
+# Usage: REPO=owner/name SHA=<commit> [PUSH=false] scripts/tag_version.sh
+# Run it in a full clone (all history and tags). It reads the labels with `gh api` (GH_TOKEN) and pushes the tag to
+# origin. With PUSH=false it only creates the tag, so the release workflow can check what it builds before pushing.
 set -euo pipefail
 
 if [ -z "${REPO:-}" ] || [ -z "${SHA:-}" ]; then
@@ -50,4 +51,6 @@ echo "$newest -> v$new ($bump)"
 
 git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
     tag -a "v$new" -m "Version $new" "$SHA"
-git push origin "refs/tags/v$new"
+if [ "${PUSH:-true}" != false ]; then
+    git push origin "refs/tags/v$new"
+fi

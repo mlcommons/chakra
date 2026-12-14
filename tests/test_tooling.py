@@ -1,5 +1,6 @@
 """Checks that the developer tooling files are correct and stay in step with each other."""
 
+import fnmatch
 import os
 import re
 import shutil
@@ -359,6 +360,76 @@ def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
         assert re.search(cancel, text, re.MULTILINE), f"{name}: a push to main can cancel an older run on main"
 
 
+def _job(workflow: str, job: str) -> str:
+    """Return the lines of one job of a workflow."""
+    match = re.search(rf"^  {job}:\n((?:    .*\n|\n)*)", _workflow_texts()[workflow], re.MULTILINE)
+    assert match, f"{workflow} has no job {job}"
+    return match.group(1)
+
+
+@COUPLED
+def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
+    # The gate waits for every required check. A workflow missing here could be the last to end and start nothing.
+    texts = _workflow_texts()
+    names = set()
+    for name in REQUIRED_CHECK_WORKFLOWS:
+        title = re.search(r"^name: (.+)$", texts[name], re.MULTILINE)
+        assert title, f"{name} has no name"
+        names.add(title.group(1))
+    trigger = r"^  workflow_run:\n    workflows: \[(.*)\]\n    types: \[completed\]$"
+    started_by = re.search(trigger, texts["release.yml"], re.MULTILINE)
+    assert started_by, "release.yml does not start on workflow_run"
+    assert set(started_by.group(1).split(", ")) == names
+    guard = _job("release.yml", "build")
+    for condition in (
+        "github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main'",
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ):
+        assert condition in guard, f"the build job does not check {condition}"
+
+
+@COUPLED
+def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_checks() -> None:
+    build = _job("release.yml", "build")
+    assert 'PUSH: "false"' in build
+    steps = ["scripts/tag_version.sh", "uv build", "scripts/check_dist.sh", "upload-artifact", "git push"]
+    positions = [build.index(step) for step in steps]
+    assert positions == sorted(positions), "the tag is pushed before the files built from it are checked"
+    assert "persist-credentials: false" in build
+
+
+@COUPLED
+def test_release_publishes_with_trusted_publishing_only() -> None:
+    # PyPI trusts release.yml in the environment pypi. Only the publish job can ask for a token, and no token is stored.
+    text = _workflow_texts()["release.yml"]
+    assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
+    publish = _job("release.yml", "publish")
+    assert re.search(r"^      id-token: write", publish, re.MULTILINE)
+    assert text.count("id-token:") == 1
+    assert re.search(r"^      name: pypi$", publish, re.MULTILINE)
+    assert "secrets." not in text and "password" not in text
+
+
+@COUPLED
+def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> None:
+    # MANIFEST.in takes paths out of what git tracks, and the rest is the package. A merge that changes only paths
+    # outside it publishes nothing, so a new top-level path must be added to one of the two lists.
+    manifest = (ROOT / "MANIFEST.in").read_text()
+    pruned = set(re.findall(r"^prune (\S+)$", manifest, re.MULTILINE))
+    excluded = [pattern for line in re.findall(r"^exclude (.+)$", manifest, re.MULTILINE) for pattern in line.split()]
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode()
+    paths = [path for path in listed.split("\0") if path]
+    folders = {path.split("/")[0] for path in paths if "/" in path}
+    files = {path for path in paths if "/" not in path}
+    # `exclude` matches top-level files only. A folder leaves the sdist only through `prune`.
+    kept = (folders - pruned) | {path for path in files if not any(fnmatch.fnmatchcase(path, p) for p in excluded)}
+    packaged = re.search(r"^packaged=\((.*)\)$", (ROOT / "scripts" / "release_gate.sh").read_text(), re.MULTILINE)
+    assert packaged
+    assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
+
+
 @COUPLED
 def test_uv_workflows_refuse_a_stale_lock() -> None:
     for name in JUST_WORKFLOWS:
@@ -419,6 +490,7 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_version_that_does_not_come_from_the_tag" in _recipe_body("test-slow")
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
+    assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
     # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.
     install = 'uv python install "$UV_PYTHON"\n'

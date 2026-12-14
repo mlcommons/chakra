@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61", "setuptools-scm==10.3.4", "wheel"]
+requires = ["setuptools>=61", "setuptools-scm==10.3.4", "vcs-versioning==2.6.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -24,7 +24,7 @@ Homepage = "https://github.com/mlcommons/chakra"
 Documentation = "https://github.com/mlcommons/chakra/README.md"
 Repository = "https://github.com/mlcommons/chakra.git"
 
-# The version comes from the newest git tag vX.Y.Z (see .github/workflows/tag_version.yml).
+# The version comes from the newest git tag vX.Y.Z (see .github/workflows/release.yml).
 [tool.setuptools_scm]
 
 [tool.setuptools.package-dir]

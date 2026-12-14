@@ -1,0 +1,10 @@
+# setuptools-scm puts every file that git tracks in the sdist. Take out the tracked files that do not build the package.
+# Only remove here: an include or graft reads the disk and would add files that git ignores.
+# A new top-level path goes either here or into the packaged list of scripts/release_gate.sh (test_tooling.py checks).
+exclude .* CONTRIBUTING.md USER_GUIDE.md MANIFEST.in justfile proto.lock requirements-dev.txt uv.lock
+prune .github
+prune doc
+prune scripts
+prune tests
+prune trace_collection
+global-exclude *.py[cod]
