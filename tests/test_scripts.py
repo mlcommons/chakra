@@ -805,7 +805,9 @@ def test_create_release_stops_when_the_commit_has_no_version_tag(tmp_path: Path)
 
 # The fake gh answers as `gh api ... --jq` would: the required checks one per line, then the check runs as name, status
 # and conclusion separated by tabs. test_release_gate_jq_filters_read_the_api_answers checks the filters themselves.
+# `gh release view` finds a release only when STUB_RELEASE_EXISTS is set.
 GATE_GH_STUB = """case "$*" in
+"release view "*) [ -n "${STUB_RELEASE_EXISTS:-}" ] ;;
 */rules/branches/main*) printf '%s\\n' "${STUB_REQUIRED-}" ;;
 */check-runs*) printf '%s\\n' "${STUB_RUNS-}" ;;
 esac"""
@@ -814,13 +816,13 @@ PASSED = "python-lint\tcompleted\tsuccess\npython-tests\tcompleted\tsuccess\nAna
 
 
 def _release_gate(
-    tmp_path: Path, sha: str, required: str = REQUIRED, runs: str = PASSED
+    tmp_path: Path, sha: str, required: str = REQUIRED, runs: str = PASSED, release_exists: bool = False
 ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
     """Run release_gate.sh. Return the result, the gh calls and what it wrote to $GITHUB_OUTPUT."""
     output = tmp_path / "github_output"
     output.write_text("")
     env = {"REPO": "mlcommons/chakra", "SHA": sha, "GITHUB_OUTPUT": str(output)}
-    env |= {"STUB_REQUIRED": required, "STUB_RUNS": runs}
+    env |= {"STUB_REQUIRED": required, "STUB_RUNS": runs, "STUB_RELEASE_EXISTS": "1" if release_exists else ""}
     result, calls = _run("release_gate.sh", [], tmp_path, {"gh": GATE_GH_STUB}, env, cwd=tmp_path / "work")
     return result, calls, output.read_text()
 
@@ -862,14 +864,37 @@ def test_release_gate_counts_a_packaged_change_in_an_earlier_merge(tmp_path: Pat
     assert output == "release=true\n"
 
 
-def test_release_gate_releases_a_commit_that_has_its_version_tag(tmp_path: Path) -> None:
+def test_release_gate_releases_a_commit_whose_version_tag_has_no_github_release(tmp_path: Path) -> None:
     # The first release, tagged by hand, or a rerun after the tag was pushed: no packaged change is needed.
     work = _tag_repo(tmp_path, "v1.0.0")
     sha = _merge(work, "docs", path="doc/x.md")
     _git(work, "tag", "-a", "v1.1.0", "-m", "v1.1.0", sha)
-    result, _, output = _release_gate(tmp_path, sha)
+    result, calls, output = _release_gate(tmp_path, sha)
     assert output == "release=true\n"
-    assert "has the tag v1.1.0" in result.stdout
+    assert "has the tag v1.1.0 and no GitHub release yet" in result.stdout
+    assert calls[0] == "gh release view v1.1.0 --repo mlcommons/chakra"
+
+
+def test_release_gate_skips_a_commit_whose_version_tag_has_a_github_release(tmp_path: Path) -> None:
+    # Each merge starts the workflow once per check workflow. After the first run released it, the others stop here.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix", path="src/x.py")
+    _git(work, "tag", "-a", "v1.0.1", "-m", "v1.0.1", sha)
+    result, calls, output = _release_gate(tmp_path, sha, release_exists=True)
+    assert output == "release=false\n"
+    assert "v1.0.1 has a GitHub release" in result.stdout
+    assert calls == ["gh release view v1.0.1 --repo mlcommons/chakra"]
+
+
+def test_release_gate_finishes_an_older_version_after_a_newer_one(tmp_path: Path) -> None:
+    # v1.0.1 was pushed, then its run failed and v1.0.2 was released. A rerun still publishes v1.0.1.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    older = _merge(work, "a", path="src/a.py")
+    _git(work, "tag", "-a", "v1.0.1", "-m", "v1.0.1", older)
+    newer = _merge(work, "b", path="src/b.py")
+    _git(work, "tag", "-a", "v1.0.2", "-m", "v1.0.2", newer)
+    _, _, output = _release_gate(tmp_path, older)
+    assert output == "release=true\n"
 
 
 def test_release_gate_skips_a_commit_that_a_newer_version_contains(tmp_path: Path) -> None:
