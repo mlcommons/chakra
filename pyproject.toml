@@ -25,11 +25,15 @@ Documentation = "https://github.com/mlcommons/chakra/README.md"
 Repository = "https://github.com/mlcommons/chakra.git"
 
 # The version comes from the newest git tag vX.Y.Z (see .github/workflows/release.yml).
+[project.optional-dependencies]
+capture = ["torch>=2.4"]
+
 [tool.setuptools_scm]
 
 [tool.setuptools.package-dir]
 "chakra.version" = "src/version"
 "chakra.schema.protobuf" = "schema/protobuf"
+"chakra.src.capture" = "src/capture"
 "chakra.src.converter" = "src/converter"
 "chakra.src.generator" = "src/generator"
 "chakra.src.host_trace" = "src/host_trace"
@@ -107,6 +111,7 @@ min_confidence = 100
 dev = [
     "pyright==1.1.414",
     "pytest==9.2.0",
+    "hypothesis==6.170.17",
     "ruff==0.17.6",
     "vulture==2.16",
     "build==1.6.1",
