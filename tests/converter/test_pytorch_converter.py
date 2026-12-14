@@ -1,6 +1,7 @@
 import json
 import logging
-from typing import Dict, Optional, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 from unittest.mock import MagicMock, mock_open, patch
 
 import pytest
@@ -14,12 +15,15 @@ from chakra.schema.protobuf.et_def_pb2 import (
     COMP_NODE,
     METADATA_NODE,
     REDUCE_SCATTER,
+    GlobalMetadata,
 )
+from chakra.schema.protobuf.et_def_pb2 import AttributeProto as ChakraAttr
 from chakra.schema.protobuf.et_def_pb2 import Node as ChakraNode
 from chakra.src.converter.converter_node import ConverterNode, ConverterNodeType
-from chakra.src.converter.pytorch_converter import PyTorchConverter
+from chakra.src.converter.pytorch_converter import METADATA_KEYS, PyTorchConverter
 from chakra.src.host_trace.errors import HostTraceError
 from chakra.src.host_trace.trace import HostTrace
+from chakra.src.third_party.utils.protolib import decodeMessage, openFileRd
 
 
 @pytest.fixture
@@ -352,3 +356,151 @@ def test_sendrecv_kernel_gets_the_process_group_of_its_record_param_comms_parent
     assert kernel.type == COMM_SEND_NODE
     assert [a.string_val for a in kernel.attr if a.name == "pg_name"] == ["5"]
     assert trace.nodes[5].pg_name == ""  # the parsed value is never overwritten
+
+
+class RecordingPass:
+    """A converter pass that records its calls. It adds the attribute `marked` and the metadata key `marker`."""
+
+    def __init__(self, name: str = "marker", value: str = "on", log: Optional[List[str]] = None) -> None:
+        self.name = name
+        self.value = value
+        self.log = log if log is not None else []
+        self.node_ids: List[int] = []
+        self.map_ids: List[List[int]] = []
+
+    def node_attrs(self, json_node: ConverterNode) -> List[ChakraAttr]:
+        self.node_ids.append(json_node.id)
+        return [ChakraAttr(name="marked", string_val=self.name)]
+
+    def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+        self.map_ids.append(sorted(node_map))
+        self.log.append(self.name)
+        return {self.name: self.value}
+
+
+def convert_file(data: Dict, tmp_path: Path, name: str, **kwargs) -> Path:
+    source = tmp_path / "host.json"
+    source.write_text(json.dumps(data))
+    out = tmp_path / name
+    PyTorchConverter().convert(str(source), str(out), False, **kwargs)
+    return out
+
+
+def read_et(path: Path) -> Tuple[List[ChakraAttr], List[ChakraNode]]:
+    """Return the global metadata attributes, in file order, and the nodes of an .et file."""
+    et = openFileRd(str(path))
+    try:
+        metadata = GlobalMetadata()
+        assert decodeMessage(et, metadata)
+        nodes = []
+        node = ChakraNode()
+        while decodeMessage(et, node):
+            nodes.append(node)
+            node = ChakraNode()
+    finally:
+        et.close()
+    return list(metadata.attr), nodes
+
+
+def test_global_metadata_without_passes_is_the_five_canonical_keys(make_trace_data, tmp_path) -> None:
+    default = convert_file(make_trace_data(), tmp_path, "default.et")
+    assert [a.name for a in read_et(default)[0]] == list(METADATA_KEYS)
+
+
+def test_pass_that_changes_nothing_gives_the_same_file(make_trace_data, tmp_path) -> None:
+    class Inert:
+        def node_attrs(self, json_node: ConverterNode) -> List[ChakraAttr]:
+            return []
+
+        def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+            return {}
+
+    default = convert_file(make_trace_data(), tmp_path, "default.et")
+    empty = convert_file(make_trace_data(), tmp_path, "empty.et", passes=())
+    inert = convert_file(make_trace_data(), tmp_path, "inert.et", passes=[Inert()])
+    assert default.read_bytes() == empty.read_bytes() == inert.read_bytes()
+
+
+def test_pass_gets_each_json_node_and_the_node_map_once(make_trace_data, tmp_path) -> None:
+    recorder = RecordingPass()
+    out = convert_file(make_trace_data(), tmp_path, "out.et", passes=[recorder])
+    metadata, nodes = read_et(out)
+    assert sorted(recorder.node_ids) == [1, 2, 3, 4, 5]
+    assert recorder.map_ids == [[1, 2, 3, 4, 5]]
+    assert nodes
+    for node in nodes:
+        assert [a.string_val for a in node.attr if a.name == "marked"] == ["marker"]
+    assert [a.name for a in metadata] == [*METADATA_KEYS, "marker"]
+    assert [a.string_val for a in metadata if a.name == "marker"] == ["on"]
+
+
+def test_pass_cannot_overwrite_a_canonical_metadata_key(make_trace_data, tmp_path) -> None:
+    class Overwriting(RecordingPass):
+        def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+            return {"schema": "other", "pid": "7", "extra": "kept"}
+
+    reference, _ = read_et(convert_file(make_trace_data(), tmp_path, "reference.et"))
+    metadata, _ = read_et(convert_file(make_trace_data(), tmp_path, "out.et", passes=[Overwriting()]))
+    names = [a.name for a in metadata]
+    assert names == [*METADATA_KEYS, "extra"]
+    assert metadata[:5] == reference
+    assert metadata[5].string_val == "kept"
+
+
+def test_passes_run_in_the_given_order(make_trace_data, tmp_path) -> None:
+    log: List[str] = []
+    first = RecordingPass("first", "1", log)
+    second = RecordingPass("second", "2", log)
+    out = convert_file(make_trace_data(), tmp_path, "out.et", passes=[first, second])
+    metadata, nodes = read_et(out)
+    assert log == ["first", "second"]
+    assert [a.name for a in metadata][5:] == ["first", "second"]
+    assert [a.string_val for a in nodes[0].attr if a.name == "marked"] == ["first", "second"]
+
+
+def test_later_pass_wins_for_the_same_metadata_key(make_trace_data, tmp_path) -> None:
+    first = RecordingPass("same", "1")
+    second = RecordingPass("same", "2")
+    metadata, _ = read_et(convert_file(make_trace_data(), tmp_path, "out.et", passes=[first, second]))
+    assert [a.string_val for a in metadata if a.name == "same"] == ["2"]
+
+
+def test_apply_runs_before_the_dependency_conversion_and_its_changes_are_written(make_trace_data, tmp_path) -> None:
+    seen: List[bool] = []
+
+    class Changing(RecordingPass):
+        def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+            seen.append(any(len(node.data_deps) for node in node_map.values()))
+            node_map[3].name += "_changed"
+            node_map[4].attr.append(ChakraAttr(name="added", string_val="yes"))
+            return {}
+
+    _, nodes = read_et(convert_file(make_trace_data(), tmp_path, "out.et", passes=[Changing()]))
+    by_id = {node.id: node for node in nodes}
+    assert seen == [False]
+    assert any(node.data_deps for node in nodes)  # the conversion ran after apply
+    assert by_id[3].name == "linear_changed"
+    assert [a.string_val for a in by_id[4].attr if a.name == "added"] == ["yes"]
+
+
+def test_exception_of_a_pass_reaches_the_caller(make_trace_data, tmp_path) -> None:
+    class Failing(RecordingPass):
+        def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+            raise RuntimeError("pass failed")
+
+    with pytest.raises(RuntimeError, match="pass failed"):
+        convert_file(make_trace_data(), tmp_path, "out.et", passes=[Failing()])
+
+
+def test_inter_thread_dep_on_a_node_that_a_pass_removed_is_dropped(make_trace_data, make_node, tmp_path) -> None:
+    class Removing(RecordingPass):
+        def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+            del node_map[3]
+            return {}
+
+    data = make_trace_data()
+    data["nodes"].append(make_node(6, "other", 2, inter_thread_dep=3))
+    _, nodes = read_et(convert_file(data, tmp_path, "out.et", passes=[Removing()]))
+    by_id = {node.id: node for node in nodes}
+    assert 6 in by_id
+    assert all(3 not in node.data_deps for node in nodes)

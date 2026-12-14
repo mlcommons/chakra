@@ -1,5 +1,5 @@
 import logging
-from typing import IO, Dict, List, Optional, Set, Tuple
+from typing import IO, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 from ...schema.protobuf.et_def_pb2 import (
     ALL_GATHER,
@@ -27,6 +27,43 @@ from .converter_node import ConverterNode, ConverterNodeType
 METADATA_KEYS = ("schema", "pid", "time", "start_ts", "finish_ts")
 
 
+class ConverterPass(Protocol):
+    """
+    A hook that adds to the conversion without changing the converter.
+
+    A pass adds attributes to each protobuf node, and it may change the protobuf node map before the dependencies are
+    converted. PyTorchConverter.convert first calls node_attrs of every pass for every node, then calls apply of each
+    pass. It runs the passes in the order that it gets them.
+    """
+
+    def node_attrs(self, json_node: ConverterNode) -> List[ChakraAttr]:
+        """
+        Return the attributes to append to the protobuf node of a JSON node, before any apply is called.
+
+        Args:
+            json_node (ConverterNode): The JSON node that is converted.
+
+        Returns:
+            List[ChakraAttr]: The attributes to append. The list can be empty.
+        """
+        ...
+
+    def apply(self, node_map: Dict[int, ChakraNode]) -> Dict[str, str]:
+        """
+        Change the protobuf node map in place, after all the nodes are built.
+
+        Args:
+            node_map (Dict[int, ChakraNode]): The protobuf nodes by id.
+
+        Returns:
+            Dict[str, str]: Extra global metadata. The converter writes it as string attributes. It skips the keys in
+                METADATA_KEYS. If two passes return the same key, the later pass wins.
+
+        A node that a pass removes takes the nodes below it out of the dependency walk.
+        """
+        ...
+
+
 class PyTorchConverter:
     """
     Converter for transforming Chakra host + device execution traces in JSON format into the Chakra protobuf format.
@@ -37,7 +74,9 @@ class PyTorchConverter:
     of dependencies, removal of dangling nodes, and writing the final protobuf trace to the output file.
     """
 
-    def convert(self, input_filename: str, output_filename: str, simulate: bool) -> None:
+    def convert(
+        self, input_filename: str, output_filename: str, simulate: bool, passes: Sequence[ConverterPass] = ()
+    ) -> None:
         """
         Convert Chakra host + device execution traces in JSON format into the Chakra protobuf format.
 
@@ -46,6 +85,8 @@ class PyTorchConverter:
             output_filename (str): Output Chakra host + device execution trace in the protobuf format.
             simulate (bool): Flag to indicate whether to simulate the execution of the converted trace. If True,
                 the method will simulate the execution after writing the protobuf trace to the output file.
+            passes (Sequence[ConverterPass]): Passes to run during the conversion, in this order. An exception that a
+                pass raises is not caught.
         """
         trace = HostTrace.from_file(input_filename, node_class=ConverterNode)
         json_metadata = self.read_metadata(trace)
@@ -54,6 +95,12 @@ class PyTorchConverter:
 
         protobuf_node_map = {}
         self.convert_json_to_protobuf_nodes(json_node_map, protobuf_node_map)
+        for conversion_pass in passes:
+            for node_id, protobuf_node in protobuf_node_map.items():
+                protobuf_node.attr.extend(conversion_pass.node_attrs(json_node_map[node_id]))
+        for conversion_pass in passes:
+            extra_metadata = conversion_pass.apply(protobuf_node_map)
+            json_metadata.update({key: value for key, value in extra_metadata.items() if key not in METADATA_KEYS})
         root_node_list = [node for node in protobuf_node_map.values() if self.is_root_node(node.name)]
         if not root_node_list:
             logging.warning(
@@ -411,7 +458,7 @@ class PyTorchConverter:
             else:
                 if json_node.inter_thread_dep:
                     dep_id = json_node.inter_thread_dep
-                    if dep_id not in current_node.data_deps:
+                    if dep_id in protobuf_node_map and dep_id not in current_node.data_deps:
                         current_node.data_deps.append(dep_id)
                         logging.debug(
                             f"CPU Node ID {current_node.id} now has an inter-thread data dependency on Node ID {dep_id}"
@@ -592,19 +639,21 @@ class PyTorchConverter:
 
         Args:
             protobuf_et (IO[bytes]): The output file handle for the protobuf execution trace.
-            metadata (Dict): The metadata dictionary containing schema, pid, time, start_ts, and finish_ts.
+            metadata (Dict): The metadata dictionary containing schema, pid, time, start_ts, and finish_ts. Any
+                other key is written after these as a string attribute.
         """
         logging.debug("Encoding global metadata for Chakra execution trace.")
-        global_metadata = GlobalMetadata(
-            attr=[
-                ChakraAttr(name="schema", string_val=metadata["schema"]),
-                ChakraAttr(name="pid", uint64_val=metadata["pid"]),
-                ChakraAttr(name="time", string_val=metadata["time"]),
-                ChakraAttr(name="start_ts", uint64_val=metadata["start_ts"]),
-                ChakraAttr(name="finish_ts", uint64_val=metadata["finish_ts"]),
-            ]
+        attrs = [
+            ChakraAttr(name="schema", string_val=metadata["schema"]),
+            ChakraAttr(name="pid", uint64_val=metadata["pid"]),
+            ChakraAttr(name="time", string_val=metadata["time"]),
+            ChakraAttr(name="start_ts", uint64_val=metadata["start_ts"]),
+            ChakraAttr(name="finish_ts", uint64_val=metadata["finish_ts"]),
+        ]
+        attrs.extend(
+            ChakraAttr(name=key, string_val=str(value)) for key, value in metadata.items() if key not in METADATA_KEYS
         )
-        encode_message(protobuf_et, global_metadata)
+        encode_message(protobuf_et, GlobalMetadata(attr=attrs))
 
     def encode_and_write_nodes(self, protobuf_et: IO[bytes], protobuf_node_map: Dict[int, ChakraNode]) -> None:
         """
