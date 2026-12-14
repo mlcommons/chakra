@@ -550,6 +550,17 @@ def test_tag_version_leaves_a_commit_that_has_a_version_tag(tmp_path: Path) -> N
     assert calls == []
 
 
+def test_tag_version_with_push_false_tags_only_the_local_clone(tmp_path: Path) -> None:
+    # The release workflow pushes the tag itself, once the files built from it passed the checks.
+    work = _tag_repo(tmp_path, "v1.0.0")
+    sha = _merge(work, "fix")
+    env = {"REPO": "mlcommons/chakra", "SHA": sha, "LABELS": str(tmp_path / "labels"), "PUSH": "false"}
+    result, _ = _run("tag_version.sh", [], tmp_path, {"gh": GH_STUB}, env, cwd=work)
+    assert result.returncode == 0, result.stderr
+    assert _git(work, "tag", "--points-at", sha) == "v1.0.1"
+    assert _origin_tags(tmp_path, sha) == []
+
+
 def test_tag_version_never_tags_below_the_1_0_0_on_pypi(tmp_path: Path) -> None:
     # mlcommons/chakra has an old v0.0.4. Without a release tag by hand the next tag would be v0.0.5.
     work = _tag_repo(tmp_path, "v0.0.4")

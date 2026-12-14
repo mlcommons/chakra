@@ -1,18 +1,18 @@
 name: Release
 
-# Releases a commit of main once its required checks pass: tags it with the next version vX.Y.Z, builds the sdist and
-# the wheel, checks them, publishes them to PyPI and creates the GitHub release. setuptools-scm reads the version from
-# the tag. scripts/release_gate.sh decides whether a commit is released, and scripts/tag_version.sh picks the number:
-# a pull request labelled "major" or "minor" raises that part of the version, any other change raises the patch.
-# Every pull request merged since the newest tag counts, so a label is not lost when merges share one run.
+# Releases a commit of main once its required checks pass: tags it with the next version, builds the sdist and the
+# wheel from the tag, checks them, pushes the tag, publishes the files to PyPI and creates the GitHub release.
+# scripts/release_gate.sh decides whether a commit is released, and scripts/tag_version.sh picks the version.
 # PyPI trusts this file by its name, release.yml, in the environment pypi (Trusted Publishing). Keep both names.
+# This file runs from the head of main, but the scripts come from the commit being released: change their interface
+# so that an older commit's scripts still work.
 
 on:
   # Each workflow that holds required checks starts this one when it ends. The gate waits until all of them passed.
   workflow_run:
     workflows: [Python Lint, Python Unit Tests, Clean Install Tests]
     types: [completed]
-  # By hand, to release the head of main: the first release after its tag, or a run that failed.
+  # By hand, to release the head of main: the first release after its tag. To finish a run that failed, rerun it.
   workflow_dispatch:
 
 permissions: {}
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tag:
+  build:
     # Only main of the main repository, and only after a push: a pull request, from a fork too, also ends these
     # workflows.
     if: >-
@@ -39,7 +39,6 @@ jobs:
       pull-requests: read  # read the labels
       checks: read  # read the required checks
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       # The commit that the checks ran on, not a newer head of main.
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -51,13 +50,19 @@ jobs:
       with:
         ref: ${{ env.SHA }}
         fetch-depth: 0
+        persist-credentials: false  # the build runs without the token; only the push below uses it
 
     - name: Decide whether this commit is released
       id: gate
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: scripts/release_gate.sh
 
-    - name: Tag the commit with the next version
+    - name: Tag the commit with the next version, without pushing the tag yet
       if: steps.gate.outputs.release == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PUSH: "false"
       run: scripts/tag_version.sh
 
     - name: Read the version from the tag
@@ -67,43 +72,45 @@ jobs:
         tag=$(git tag --points-at "$SHA" --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
         echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
-  build:
-    needs: tag
-    if: needs.tag.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      VERSION: ${{ needs.tag.outputs.version }}
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        ref: v${{ env.VERSION }}
-        fetch-depth: 0  # setuptools-scm reads the version from the tag
-
     - name: Setup uv
+      if: steps.gate.outputs.release == 'true'
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
         version: "0.13.12"
 
     - name: Build the sdist and the wheel from it
+      if: steps.gate.outputs.release == 'true'
       run: uv build --out-dir dist
 
     - name: Check the sdist and the wheel
+      if: steps.gate.outputs.release == 'true'
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: scripts/check_dist.sh dist "$VERSION"
 
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+    - name: Store the sdist and the wheel for the publish job
+      if: steps.gate.outputs.release == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: dist
         path: dist/
         if-no-files-found: error
 
+    # Only now: a failed build or check leaves no tag behind. A tag that is already there is pushed again as it is.
+    - name: Push the tag
+      if: steps.gate.outputs.release == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "refs/tags/v$VERSION"
+
   publish:
-    needs: [tag, build]
+    needs: build
+    if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/mlc-chakra/${{ needs.tag.outputs.version }}/
+      url: https://pypi.org/project/mlc-chakra/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write  # Trusted Publishing: no PyPI token is stored
     steps:
@@ -119,9 +126,9 @@ jobs:
         # stops a tag from moving, so a file that PyPI has already is this commit.
         skip-existing: true
 
-  # Last, so a GitHub release means that PyPI has the version: create_release.sh skips a tag that has a release.
+  # Last, so a GitHub release means that PyPI has the version. release_gate.sh treats it as the end of a release.
   release:
-    needs: [tag, publish]
+    needs: [build, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -130,6 +137,7 @@ jobs:
       with:
         ref: ${{ github.event.workflow_run.head_sha || github.sha }}
         fetch-depth: 0
+        persist-credentials: false
 
     # In this run, not in a workflow on tag pushes: a tag pushed with GITHUB_TOKEN starts no other workflow.
     - name: Create the GitHub release with generated notes

@@ -380,15 +380,24 @@ def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
     started_by = re.search(trigger, texts["release.yml"], re.MULTILINE)
     assert started_by, "release.yml does not start on workflow_run"
     assert set(started_by.group(1).split(", ")) == names
-    # A pull request, from a fork too, also ends these workflows. Only a push to main of this repository releases.
-    guard = _job("release.yml", "tag")
+    guard = _job("release.yml", "build")
     for condition in (
         "github.repository == 'mlcommons/chakra' && github.ref == 'refs/heads/main'",
         "github.event.workflow_run.event == 'push'",
         "github.event.workflow_run.head_branch == 'main'",
         "github.event.workflow_run.head_repository.full_name == github.repository",
     ):
-        assert condition in guard, f"the tag job does not check {condition}"
+        assert condition in guard, f"the build job does not check {condition}"
+
+
+@COUPLED
+def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_checks() -> None:
+    build = _job("release.yml", "build")
+    assert 'PUSH: "false"' in build
+    steps = ["scripts/tag_version.sh", "uv build", "scripts/check_dist.sh", "upload-artifact", "git push"]
+    positions = [build.index(step) for step in steps]
+    assert positions == sorted(positions), "the tag is pushed before the files built from it are checked"
+    assert "persist-credentials: false" in build
 
 
 @COUPLED
