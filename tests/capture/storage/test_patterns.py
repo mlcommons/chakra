@@ -128,4 +128,25 @@ def test_encode_rejects_any_key_that_is_empty_or_has_a_pipe_or_an_equal_sign(kin
         encode(kind, **{key: value})
 
 
-@_with_edge_values
+
+
+
+
+def test_encode_rejects_an_unknown_kind():
+    with pytest.raises(ValueError, match="unknown overlay kind: 'bogus'"):
+        encode("bogus", op="read")
+
+
+@pytest.mark.parametrize("name", ["storage_op|nokey", "storage_op|op=read|nokey", "storage_op|"])
+def test_parse_returns_none_when_a_field_has_no_equal_sign(name):
+    assert parse(name) is None
+
+
+@given(name=st.one_of(st.text(), _known_kind_names()))
+def test_parse_never_raises_and_gives_a_known_kind_or_none(name):
+    parsed = parse(name)
+    if parsed is None:
+        return
+    kind, fields = parsed
+    assert kind in _KNOWN_KINDS
+    assert all(isinstance(k, str) and isinstance(v, str) for k, v in fields.items())
