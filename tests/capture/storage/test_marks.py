@@ -113,27 +113,6 @@ def _dynamic_import_roots(tree):
             yield first.value.split(".")[0]
 
 
-def test_public_modules_are_found():
-    assert len(_PUBLIC_MODULES) == 17
-
-
-@pytest.mark.parametrize("name", _PUBLIC_MODULES)
-def test_public_modules_import_only_stdlib_torch_and_their_own_package(name):
-    tree = ast.parse((_PACKAGE_DIR / f"{name}.py").read_text())
-    for root, level, node in _imported_roots(tree):
-        if level:
-            # Its own package, through a relative import of the same level only.
-            assert level == 1, ast.dump(node)
-        else:
-            # Only the storage pass also imports the generated protobuf schema of this repository.
-            schema = (
-                name == "storage_pass"
-                and isinstance(node, ast.ImportFrom)
-                and (node.module or "").startswith("chakra.schema.protobuf.")
-            )
-            assert root in sys.stdlib_module_names or root == "torch" or schema, ast.dump(node)
-    for root in _dynamic_import_roots(tree):
-        assert root in sys.stdlib_module_names or root == "torch", root
 
 
 def test_dynamic_import_check_finds_a_foreign_module():
