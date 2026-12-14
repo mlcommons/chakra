@@ -24,7 +24,10 @@ fi
 listing=$(tar -tzf "$dist/$sdist")
 echo "check_dist: $sdist holds:"
 echo "$listing"
-allowed="^mlc_chakra-$version/(|PKG-INFO|setup\.cfg|README\.md|LICENSE\.md|pyproject\.toml|setup\.py|(src|schema|mlc_chakra\.egg-info)/.*)$"
+# A version holds dots, and a local version a +. Match them as text.
+prefix=${version//./\\.}
+prefix="mlc_chakra-${prefix//+/\\+}"
+allowed="^$prefix/(|PKG-INFO|setup\.cfg|README\.md|LICENSE\.md|pyproject\.toml|setup\.py|(src|schema|mlc_chakra\.egg-info)/.*)$"
 unexpected=$(grep -vE "$allowed" <<<"$listing" || true)
 if [ -n "$unexpected" ]; then
     echo "check_dist: $sdist holds files that do not build the package (see MANIFEST.in):" >&2

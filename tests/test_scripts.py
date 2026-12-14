@@ -288,6 +288,7 @@ def test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_trac
             leaked = [name for name in names if name.endswith(("leftover.et", "graph.dot", ".DS_Store"))]
             assert not leaked, f"{built.name} holds {leaked}"
     assert len(list((tmp_path / "dist").glob("mlc_chakra-1.2.3*"))) == 2
+    assert len(list((tmp_path / "tree").glob("mlc_chakra-1.2.3-*.whl"))) == 1
 
 
 # Slow: it needs a network.
@@ -1040,3 +1041,12 @@ def test_check_dist_refuses_an_sdist_with_files_that_do_not_build_the_package(tm
     assert f"mlc_chakra-1.2.3/{extra}" in result.stderr
     assert "src/version/__init__.py" not in result.stderr
     assert calls == []
+
+
+def test_check_dist_reads_a_local_version_as_text_not_as_a_pattern(tmp_path: Path) -> None:
+    # In a pattern, "+" repeats the character before it, so every file would look unexpected.
+    dist = _dist(tmp_path, "1.2.4.dev3+gabc", ("justfile",))
+    result, _ = _run("check_dist.sh", [str(dist), "1.2.4.dev3+gabc"], tmp_path, {"uv": ""})
+    assert result.returncode == 1
+    assert "mlc_chakra-1.2.4.dev3+gabc/justfile" in result.stderr
+    assert "src/version/__init__.py" not in result.stderr

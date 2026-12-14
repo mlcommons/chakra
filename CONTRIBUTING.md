@@ -12,7 +12,7 @@ To set up a development environment and run the checks, see the [development gui
 
 ### Releases
 
-Each merge to `main` that changes the package (`src/`, `schema/`, `pyproject.toml`, `setup.py`, `README.md`, `LICENSE.md` or `MANIFEST.in`) is published to PyPI once the required checks pass. The release workflow raises the patch number unless a maintainer labels the pull request before merging it:
+Each merge to `main` that changes the package (the paths that `scripts/release_gate.sh` lists) is published to PyPI once the required checks pass. The release workflow raises the patch number unless a maintainer labels the pull request before merging it:
 
 - `minor`: new behaviour that keeps working code working. Releases `X.(Y+1).0`.
 - `major`: a change that breaks existing users. Releases `(X+1).0.0`.

@@ -420,8 +420,11 @@ def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> N
     pruned = set(re.findall(r"^prune (\S+)$", manifest, re.MULTILINE))
     excluded = [pattern for line in re.findall(r"^exclude (.+)$", manifest, re.MULTILINE) for pattern in line.split()]
     listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode()
-    top_level = {path.split("/")[0] for path in listed.split("\0") if path}
-    kept = {path for path in top_level - pruned if not any(fnmatch.fnmatchcase(path, p) for p in excluded)}
+    paths = [path for path in listed.split("\0") if path]
+    folders = {path.split("/")[0] for path in paths if "/" in path}
+    files = {path for path in paths if "/" not in path}
+    # `exclude` matches top-level files only. A folder leaves the sdist only through `prune`.
+    kept = (folders - pruned) | {path for path in files if not any(fnmatch.fnmatchcase(path, p) for p in excluded)}
     packaged = re.search(r"^packaged=\((.*)\)$", (ROOT / "scripts" / "release_gate.sh").read_text(), re.MULTILINE)
     assert packaged
     assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
