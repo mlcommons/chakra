@@ -291,6 +291,30 @@ def test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_trac
     assert len(list((tmp_path / "tree").glob("mlc_chakra-1.2.3-*.whl"))) == 1
 
 
+# Slow: builds the package. It needs uv and a network. Run it with CHAKRA_TEST_SLOW=1 (`just test-slow`).
+@pytest.mark.skipif(
+    os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
+    reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
+)
+def test_wheel_check_catches_a_wheel_without_the_capture_extra(tmp_path: Path) -> None:
+    copy = _copy_checkout(tmp_path / "copy")
+    # A stale egg-info folder (`uv sync` leaves one) declares the extra. The check must read the wheel, not this folder.
+    stale = copy / "mlc_chakra.egg-info"
+    stale.mkdir()
+    (stale / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: mlc-chakra\nVersion: 0\nProvides-Extra: capture\n")
+    pyproject = copy / "pyproject.toml"
+    extra = '[project.optional-dependencies]\ncapture = ["torch>=2.4"]\n'
+    assert extra in pyproject.read_text()
+    pyproject.write_text(
+        pyproject.read_text().replace(extra, '[project.optional-dependencies]\nother = ["graphviz"]\n')
+    )
+    result = subprocess.run(
+        [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
+    )
+    assert result.returncode != 0
+    assert "extra capture" in result.stdout + result.stderr
+
+
 # Slow: it needs a network.
 @pytest.mark.skipif(os.environ.get("CHAKRA_TEST_SLOW") != "1", reason="set CHAKRA_TEST_SLOW=1 to run")
 def test_gen_proto_check_catches_a_proto_change_without_the_generated_files(tmp_path: Path) -> None:

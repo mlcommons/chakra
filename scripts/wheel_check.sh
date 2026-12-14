@@ -46,11 +46,18 @@ listing=$("$python" -I -m zipfile -l "$wheel")
 for file in chakra/version/__init__.py chakra/schema/protobuf/et_def_pb2.py chakra/schema/protobuf/storage_pb2.py \
     chakra/schema/protobuf/et_def_pb2.pyi chakra/schema/protobuf/storage_pb2.pyi \
     chakra/schema/protobuf/et_def.proto chakra/schema/protobuf/storage.proto; do
-    if ! grep -q "$file" <<<"$listing"; then
+    if ! grep -qF "$file" <<<"$listing"; then
         echo "wheel_check: $file is missing from the wheel" >&2
         exit 1
     fi
 done
+# Every module under src/capture is in the wheel. The wheel holds it as chakra/src/capture/...
+while IFS= read -r file; do
+    if ! grep -qF "chakra/$file" <<<"$listing"; then
+        echo "wheel_check: chakra/$file is missing from the wheel" >&2
+        exit 1
+    fi
+done < <(git ls-files --cached --others --exclude-standard 'src/capture/*.py')
 if grep -q "_pb2_grpc.py" <<<"$listing"; then
     echo "wheel_check: the wheel holds a *_pb2_grpc.py module" >&2
     exit 1
@@ -71,7 +78,21 @@ floor=$("$python" -I scripts/protobuf_floor.py)
 uv pip install --quiet --python "$python" "protobuf==$floor"
 "$python" -I -c "$check"
 
-# 3. The commands start. With no arguments, argparse exits with 2.
+# 3. The capture marks import without torch (torch is the optional "capture" extra, and it is not installed here).
+# The wheel declares that extra, and its metadata passes twine.
+"$python" -I -c "import importlib.util; assert importlib.util.find_spec('torch') is None, 'torch is installed'"
+"$python" -I -c "import chakra.src.capture.storage.marks"
+"$python" -I -c "import sys; from importlib.metadata import metadata; sys.exit(0 if 'capture' in (metadata('mlc-chakra').get_all('Provides-Extra') or []) else 1)" || {
+    echo "wheel_check: the wheel does not declare the extra capture" >&2
+    exit 1
+}
+twine_output=$(uv run --frozen --isolated --only-group dev twine check --strict "$wheel" 2>&1) || {
+    echo "$twine_output" >&2
+    echo "wheel_check: twine check fails on the wheel" >&2
+    exit 1
+}
+
+# 4. The commands start. With no arguments, argparse exits with 2.
 for command in chakra_trace_link chakra_converter chakra_jsonizer chakra_timeline_visualizer chakra_visualizer; do
     "$work/venv/bin/$command" >/dev/null 2>&1 || [ $? -eq 2 ] || {
         echo "wheel_check: $command does not start" >&2

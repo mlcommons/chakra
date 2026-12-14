@@ -18,3 +18,7 @@ trace_collection/post_execution/traces
 .secrets
 .env
 .vars
+
+# coverage data
+.coverage
+.coverage.*

@@ -33,5 +33,9 @@ jobs:
     - name: Install just
       run: uv tool install rust-just==1.59.0
 
+    # default-groups include capture (torch).
+    - name: Install the project with the capture group
+      run: just setup
+
     - name: Run the Gate
       run: just gate

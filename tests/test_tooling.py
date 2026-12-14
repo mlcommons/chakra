@@ -216,6 +216,9 @@ REQUIRED_RECIPES = {
     "lock-check",
     "wheel-check",
     "ci-github-lint",
+    "coverage",
+    "test-integration",
+    "gate-summary",
 }
 
 
@@ -287,9 +290,12 @@ def test_lint_recipe_checks_formatting() -> None:
 # The workflows that run our own commands. They call `just`, so CI runs what the contributor runs.
 JUST_WORKFLOWS = {
     "python_lint.yml": ("python-lint", {"lint", "types"}),
-    "python_tests.yml": ("python-tests", {"proto-check", "test", "proto-smoke"}),
+    "python_tests.yml": (
+        "python-tests",
+        {"setup", "proto-check", "test", "coverage", "test-integration", "proto-smoke"},
+    ),
     "clean_install_tests.yml": ("clean-install", {"clean-install"}),
-    "dev_gate.yml": ("dev-gate", {"gate"}),  # not a required check (#263)
+    "dev_gate.yml": ("dev-gate", {"setup", "gate"}),  # not a required check (#263)
 }
 REQUIRED_CHECK_WORKFLOWS = set(JUST_WORKFLOWS) - {"dev_gate.yml"}  # their jobs are required checks in the ruleset
 # cla.yml is left as it is: mlcommons/cla-bot@master is owned by MLCommons and changes on purpose.
@@ -489,6 +495,7 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert "test_editable_install_builds_and_imports" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
     assert "test_wheel_check_catches_a_version_that_does_not_come_from_the_tag" in _recipe_body("test-slow")
+    assert "test_wheel_check_catches_a_wheel_without_the_capture_extra" in _recipe_body("test-slow")
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
     assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
@@ -665,3 +672,42 @@ def test_developer_guide_uses_one_word_for_one_meaning() -> None:
     assert "## Daily steps" in guide
     assert "Daily workflow" not in guide
     assert "daily workflow" not in (ROOT / "README.md").read_text()
+
+
+def test_gate_runs_the_coverage_and_integration_checks() -> None:
+    assert {"coverage", "test-integration"} <= set(_recipes()["gate"])
+
+
+def test_gate_summary_is_the_last_step_of_the_gate() -> None:
+    assert _recipes()["gate"][-1] == "gate-summary"
+
+
+def test_gate_summary_lists_the_steps_that_the_gate_runs() -> None:
+    # The summary must not drift from the real list of steps.
+    match = re.search(r'echo "ran: ([^"]+)"', _recipe_body("gate-summary"))
+    assert match is not None, "gate-summary has no 'ran:' line"
+    assert match.group(1).split() == _recipes()["gate"][:-1]
+
+
+def test_coverage_limit_does_not_go_down() -> None:
+    # The limit is 95. Raise this number together with the limit. It must not go down.
+    assert _pyproject()["tool"]["coverage"]["report"]["fail_under"] == 95
+    assert "--cov-fail-under" not in _recipe_body("coverage")
+
+
+def test_pytest_registers_the_integration_marker() -> None:
+    markers = _pyproject()["tool"]["pytest"]["ini_options"]["markers"]
+    assert any(marker.startswith("integration:") for marker in markers)
+    assert "-m integration" in _recipe_body("test-integration")
+
+
+def test_gate_summary_names_the_end_to_end_check_until_the_capture_command_exists() -> None:
+    scripts = _pyproject()["project"]["scripts"]
+    capture_scripts = [name for name, target in scripts.items() if "capture" in name or ".capture" in target]
+    summary = _recipe_body("gate-summary")
+    if capture_scripts:
+        pytest.fail(
+            f"pyproject.toml has the capture command {capture_scripts}: "
+            "add the test-e2e recipe and remove the not-available line from gate-summary"
+        )
+    assert "not available: test-e2e" in summary

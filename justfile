@@ -6,7 +6,7 @@ export UV_PYTHON := "3.11"
 default:
     @just --list
 
-# Install the environment: Python 3.11 and the dev tools (uv sync)
+# Install the environment: Python 3.11, the dev tools and the capture group (torch) (uv sync)
 setup:
     uv sync
 
@@ -36,9 +36,19 @@ types:
 test *args:
     CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests "$@"
 
+# The limit (fail_under) is in pyproject.toml. The limit is 95. It must not go down.
+# It is not part of `test`, so that `just test -k name` does not fail on partial coverage.
+# Run the capture tests with branch coverage. Fail when coverage is below the limit.
+coverage:
+    uv run python -m pytest tests/capture --cov
+
+# Run the tests marked `integration`. They start child processes.
+test-integration:
+    uv run python -m pytest -m integration tests
+
 # The slow tests build the package and run gen_proto. They need a network.
 test-slow:
-    CHAKRA_TEST_SLOW=1 uv run python -m pytest tests/test_tooling.py tests/test_scripts.py -k "test_editable_install_builds_and_imports or test_wheel_check_catches_a_file_that_is_missing_from_the_wheel or test_wheel_check_catches_a_version_that_does_not_come_from_the_tag or test_gen_proto_check_catches_a_proto_change_without_the_generated_files or test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track"
+    CHAKRA_TEST_SLOW=1 uv run python -m pytest tests/test_tooling.py tests/test_scripts.py -k "test_editable_install_builds_and_imports or test_wheel_check_catches_a_file_that_is_missing_from_the_wheel or test_wheel_check_catches_a_version_that_does_not_come_from_the_tag or test_wheel_check_catches_a_wheel_without_the_capture_extra or test_gen_proto_check_catches_a_proto_change_without_the_generated_files or test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track"
 
 # It imports the generated modules with the newest protobuf, then with the lowest one that pyproject.toml allows.
 # The CI "Protobuf Gencode/Runtime Smoke Test"
@@ -72,8 +82,16 @@ wheel-check:
 lock-check:
     uv lock --check
 
-# The full check. Run it before you open a pull request.
-gate: lock-check lint lint-scripts types test test-slow proto-check proto-smoke wheel-check
+# The full check. Run it before you open a pull request. The last step prints what ran and what is missing.
+gate: lock-check lint lint-scripts types test coverage test-integration test-slow proto-check proto-smoke wheel-check gate-summary
+
+# The "ran" list must equal the gate dependencies. tests/test_tooling.py checks it.
+# Print the gate result: what ran, and what is not available yet. It is only a step of `gate`, so it is private.
+[private]
+gate-summary:
+    @echo "gate: PASS"
+    @echo "ran: lock-check lint lint-scripts types test coverage test-integration test-slow proto-check proto-smoke wheel-check"
+    @echo "not available: test-e2e, capture-help-smoke (they need the chakra capture command, which does not exist yet)"
 
 # It needs Docker, so it is not part of `gate`.
 # Lint the GitHub workflow files with actionlint (needs Docker)

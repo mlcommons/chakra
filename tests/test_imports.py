@@ -1,5 +1,6 @@
 """Import checks for Goal 3 (#240): any import order works, and a bare `import et_def_pb2` does not."""
 
+import importlib.util
 import random
 import subprocess
 import sys
@@ -22,6 +23,9 @@ def _chakra_modules() -> list[str]:
         for folder, package in (("src", "chakra.src"), ("schema/protobuf", "chakra.schema.protobuf")):
             if name.startswith(f"{folder}/") and not name.endswith("__init__.py"):
                 modules.append(".".join([package, *Path(name).relative_to(folder).with_suffix("").parts]))
+    # chakra.src.capture needs torch, the optional ``capture`` extra. Leave it out when torch is missing.
+    if importlib.util.find_spec("torch") is None:
+        modules = [m for m in modules if not m.startswith("chakra.src.capture.")]
     return modules
 
 

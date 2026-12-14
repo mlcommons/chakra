@@ -18,6 +18,7 @@ env:
 jobs:
   python-tests:  # a required check: keep the name
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
     - name: Checkout Code
@@ -33,11 +34,21 @@ jobs:
     - name: Install just
       run: uv tool install rust-just==1.59.0
 
+    # default-groups include capture (torch).
+    - name: Install the project with the capture group
+      run: just setup
+
     - name: Protobuf Gencode Drift Check
       run: just proto-check
 
     - name: Run Unit Tests
       run: just test
+
+    - name: Run capture coverage
+      run: just coverage
+
+    - name: Run integration tests
+      run: just test-integration
 
     - name: Protobuf Gencode/Runtime Smoke Test
       run: just proto-smoke
