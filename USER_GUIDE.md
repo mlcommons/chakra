@@ -88,6 +88,14 @@ $ chakra_converter PyTorch \
 * --output: Path to the output file where the converted Chakra trace will be saved in protobuf format.
 * --simulate: (Optional) Enable simulation of operators after the conversion for validation and debugging purposes. This option allows simulation of traces without running them through a simulator. Users can validate the converter or simulator against actual measured values using tools like chrome://tracing or https://perfetto.dev/. Read the duration of the timeline and compare the total execution time against the final simulation time of a trace. Disabled by default because it takes a long time.
 
+In Python, `PyTorchConverter().convert` takes an optional `passes=` argument. A pass is an object with two methods. `node_attrs(json_node)` returns the attributes to add to each protobuf node. `apply(node_map)` changes the protobuf node map in place and returns extra global metadata. The command line has no option for passes. This example adds the typed storage nodes of the storage capture hooks. Its input is the merged per-rank trace that the merge step of the storage capture writes:
+```python
+from chakra.src.capture.storage.storage_pass import StoragePass
+from chakra.src.converter.pytorch_converter import PyTorchConverter
+
+PyTorchConverter().convert("host_rank0_merged.json", "trace.et", False, passes=[StoragePass()])
+```
+
 ### Host traces read by chakra_trace_link and chakra_converter
 Both tools read Chakra host traces (PyTorch execution traces) with the same parser, whether the trace comes straight from PyTorch or from `chakra_trace_link`.
 * **PyTorch versions:** traces from PyTorch 2.2 or later (schema `1.0.2` and later, for example `1.1.1-chakra.0.0.4`). PyTorch 2.0 and 2.1 wrote an older format, which both tools reject with an error. A schema newer than the newest one Chakra knows is read with the newest known rules, after a warning.

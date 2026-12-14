@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Keysight Technologies, Inc.
 
 import pytest
+from chakra.src.capture.storage import storage_pass
 from chakra.src.capture.storage._patterns import _KNOWN_KINDS, encode, parse
 from hypothesis import example, given
 from hypothesis import strategies as st
@@ -128,8 +129,16 @@ def test_encode_rejects_any_key_that_is_empty_or_has_a_pipe_or_an_equal_sign(kin
         encode(kind, **{key: value})
 
 
+@_with_edge_values
+@given(kind=st.sampled_from(sorted(set(_KNOWN_KINDS) & set(storage_pass._ALL_KINDS))), fields=_FIELDS)
+def test_the_storage_pass_reads_back_what_encode_wrote(kind, fields):
+    assert storage_pass._parse(encode(kind, **fields)) == (kind, fields)
 
 
+@given(fields=_FIELDS)
+def test_the_storage_pass_reads_the_old_dataloader_sync_head(fields):
+    name = encode("batch", **fields).replace("batch", "dataloader_sync", 1)
+    assert storage_pass._parse(name) == ("dataloader_sync", fields)
 
 
 def test_encode_rejects_an_unknown_kind():
