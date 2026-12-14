@@ -14,7 +14,7 @@ sdist="mlc_chakra-$version.tar.gz"
 wheel="mlc_chakra-$version-py3-none-any.whl"
 
 # Hidden files never ship: uv build writes a .gitignore here, and upload-artifact and the PyPI upload skip it.
-found=$(find "$dist" -mindepth 1 -maxdepth 1 -not -name '.*' -printf '%f\n' | sort)
+found=$(find "$dist" -mindepth 1 -maxdepth 1 -not -name '.*' -exec basename {} \; | sort)
 if [ "$found" != "$(printf '%s\n' "$wheel" "$sdist" | sort)" ]; then
     echo "check_dist: expected only $sdist and $wheel in $dist, found: $(echo "$found" | tr '\n' ' ')" >&2
     exit 1
