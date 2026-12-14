@@ -24,6 +24,10 @@ $ pip install mlc-chakra
 # Install package from source
 $ pip install .
 
+# Install with the storage capture extra (needs torch>=2.4)
+$ pip install "mlc-chakra[capture]"
+# or from source: pip install ".[capture]"
+
 # Install latest from GitHub
 $ pip install https://github.com/mlcommons/chakra/archive/refs/heads/main.zip
 
@@ -70,6 +74,45 @@ device trace. The first GPU operator submitted to the waiting stream after the w
 submitted to the event's stream before `cudaEventRecord`; the linker writes this edge to the `sync_dep` field. Kineto
 records these waits only when the device trace is collected with
 `experimental_config=torch.profiler._ExperimentalConfig(enable_cuda_sync_events=True)`.
+
+### Storage capture (optional `[capture]` extra)
+Storage capture records dataset reads and checkpoint writes into the PyTorch host execution trace. Install the `capture` extra so `torch` is present. Design detail lives in [doc/storage-capture.md](doc/storage-capture.md).
+
+**Enable in the training process**
+
+1. Install `mlc-chakra[capture]` (or `uv sync` in this repo, which includes the `capture` group).
+2. Before the profiler and the training loop, call `enable_storage_capture`. Pass the dataset and checkpoint roots when you want block-device scope marks for an external listener (for example kaitrace):
+```python
+from chakra.src.capture.storage.enable import enable_storage_capture, disable_storage_capture
+from chakra.src.capture.storage.dataset_wrapper import wrap_dataset
+from chakra.src.capture.storage.dataloader_tracker import make_worker_init_fn
+from chakra.src.capture.storage.trace_merge import merge_all
+
+enable_storage_capture(
+    backend_hint="local",          # optional; stored once in global metadata
+    target=None,                   # optional fabric / volume label
+    dataset_root="/data/train",    # or set CHAKRA_CAPTURE_STORAGE_DATASET_ROOT
+    checkpoint_root="/ckpt",       # or set CHAKRA_CAPTURE_STORAGE_CHECKPOINT_ROOT
+)
+# For frameworks that do not wrap datasets (NeMo / Megatron), also pass
+# unconditional=True so POSIX open/read/write outside getitem is recorded.
+```
+3. Wrap the dataset with `wrap_dataset(...)` when you control the DataLoader. That ties each `__getitem__` to a `batch|...` region so FS ops nest under it.
+4. If `num_workers > 0`, use the fork start method, set `worker_init_fn=make_worker_init_fn(output_dir)`, and call `iter(loader)` **before** you register `ExecutionTraceObserver` (pre-spawn). Keep `persistent_workers=True`.
+5. Run training under `torch.profiler.profile(..., execution_trace_observer=...)`. Save checkpoints inside the profiler window so they appear in the host trace.
+6. Call `disable_storage_capture()` when the run ends.
+7. Merge per-worker host traces: `merge_all(output_dir)` → `host_rank<R>_merged.json`.
+8. Convert with `StoragePass` (see the converter section below).
+
+**Environment variables** (used when the matching keyword argument is omitted):
+
+| Variable | Role |
+|---|---|
+| `CHAKRA_CAPTURE_STORAGE_DATASET_ROOT` | Absolute dataset directory for inode / device scope |
+| `CHAKRA_CAPTURE_STORAGE_CHECKPOINT_ROOT` | Absolute checkpoint directory for device scope |
+| `CHAKRA_CAPTURE_STORAGE_WRAP_FETCHER_DATASET` | Set to wrap the DataLoader fetcher dataset when the workload cannot call `wrap_dataset` itself |
+
+Limits: PyTorch 2.4 or later; DataLoader workers must use `fork`. An end-to-end example is `tests/capture/storage/test_storage_capture_demo_e2e.py`.
 
 ### Execution Trace Converter (chakra_converter)
 Converts the execution traces from `chakra_trace_link` into traces in the protobuf format. It is responsible for identifying and encoding dependencies for simulation as well. The converter is designed for any downstream simulators that take Chakra execution traces in the protobuf format. It takes an input file in another format and generates a Chakra execution trace output in the protobuf format.

@@ -87,6 +87,23 @@ devices belong to the workload. Chakra itself does not consume those marks.
 - Optional args: `backend_hint`, `target`, `unconditional`, `dataset_root`,
   `checkpoint_root` (see USER_GUIDE).
 
+### How to enable (operator steps)
+
+1. Install the package with the `capture` extra (`pip install "mlc-chakra[capture]"`
+   or `uv sync` in this repo).
+2. In the training process, before the profiler, call
+   `chakra.src.capture.storage.enable.enable_storage_capture(...)`.
+3. Prefer `wrap_dataset` on the training dataset. For frameworks that own the
+   DataLoader, set `unconditional=True` and/or
+   `CHAKRA_CAPTURE_STORAGE_WRAP_FETCHER_DATASET`.
+4. With DataLoader workers, use fork, `make_worker_init_fn(output_dir)`, and
+   pre-spawn (`iter(loader)` before `ExecutionTraceObserver`).
+5. Profile with `execution_trace_observer` writing `host_rank<R>.json`.
+6. `disable_storage_capture()`, then `trace_merge.merge_all(output_dir)`.
+7. Convert the merged JSON with `passes=[StoragePass()]`.
+
+Full commands and environment variables: USER_GUIDE § Storage capture.
+
 ## Converter pass hook
 
 `PyTorchConverter.convert` accepts `passes: Sequence[ConverterPass]`.
