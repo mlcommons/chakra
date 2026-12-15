@@ -6,25 +6,24 @@ This is a repository of Chakra schema and a complementary set of tools and capab
 
 Chakra is under active development as a [MLCommons](https://mlcommons.org/en)® research project. Please see [MLCommons Chakra Working Group](https://mlcommons.org/en/groups/research-chakratracebench/) for more details for participating in this effort.
 
-## Installation
+## Install
 
-Check out [`USER_GUIDE`](USER_GUIDE.md) for details.
+Chakra needs Python 3.11 or later.
 
-## Resources
+```bash
+python3 -m venv chakra_env
+source chakra_env/bin/activate
+pip install mlc-chakra
+```
 
-Please find the following useful resources about Chakra:
+The [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
+
+## Documentation
+
+- [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md)
+- [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)
 - [Chakra Wiki](https://github.com/mlcommons/chakra/wiki)
 - [Chakra Traces Library](https://github.com/mlcommons/chakra/wiki/Chakra-Trace-Library)
-
-A detailed description of the original motivation and guiding principles can be found [here](https://arxiv.org/abs/2605.11333). The paper was published prior to Chakra becoming a MLCommons project. Please cite the following paper when referring to the latest Chakra schema and tools.
-```bibtex
-@inproceedings{sridharan2026mlcommonschakra,
-  title     = {MLCommons Chakra: Advancing Performance Benchmarking and Co-design using Standardized Execution Traces},
-  author    = {Sridharan, Srinivas and Balogh, Andy and Beckmann, Bradford M. and Coutinho, Brian and Feng, Louis and Fu, Sheng and Gao, Sanshan and Garakani, Mehryar and Heo, Taekyung and Kanter, David and Ladd, Josh and Li, Ziwei and Liu, Winston and Man, Changhai and Mihailescu, Dan and More, Spandan and Park, Joongun and Ramachandran, Ashwin and Ramakrishnaiah, Vinay and Rashidi, Saeed and Reddi, Vijay Janapa and Sharma, Puneet and Tian, Phio and Won, William and Wu, Hanjiang and Xu, Huan and Yoo, Jinsun and Krishna, Tushar},
-  booktitle = {Proceedings of the Ninth Annual Conference on Machine Learning and Systems},
-  year      = {2026}
-}
-```
 
 ## Development
 
@@ -35,12 +34,25 @@ just setup   # Python 3.11, development tools
 just gate    # lint, types, tests and more
 ```
 
-The pip setup still works. The [development guide](doc/DEVELOPMENT.md) explains both setups, the daily steps, and how to run the CI workflows on your computer.
-
-## License
-
-Chakra is released under the Apache License 2.0. Please see the [`LICENSE.md`](LICENSE.md) file for more information.
+The pip setup still works. The [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md) explains both setups, the daily steps, and how to run the CI workflows on your computer.
 
 ## Contributing
 
-We actively welcome your pull requests! Please see [`CONTRIBUTING.md`](CONTRIBUTING.md) for more info.
+We actively welcome your pull requests! Please see [`CONTRIBUTING.md`](https://github.com/mlcommons/chakra/blob/main/CONTRIBUTING.md) for more info.
+
+## Citation
+
+A detailed description of the original motivation and guiding principles can be found [here](https://arxiv.org/abs/2605.11333). The paper was published prior to Chakra becoming a MLCommons project. Please cite the following paper when referring to the latest Chakra schema and tools.
+
+```bibtex
+@inproceedings{sridharan2026mlcommonschakra,
+  title     = {MLCommons Chakra: Advancing Performance Benchmarking and Co-design using Standardized Execution Traces},
+  author    = {Sridharan, Srinivas and Balogh, Andy and Beckmann, Bradford M. and Coutinho, Brian and Feng, Louis and Fu, Sheng and Gao, Sanshan and Garakani, Mehryar and Heo, Taekyung and Kanter, David and Ladd, Josh and Li, Ziwei and Liu, Winston and Man, Changhai and Mihailescu, Dan and More, Spandan and Park, Joongun and Ramachandran, Ashwin and Ramakrishnaiah, Vinay and Rashidi, Saeed and Reddi, Vijay Janapa and Sharma, Puneet and Tian, Phio and Won, William and Wu, Hanjiang and Xu, Huan and Yoo, Jinsun and Krishna, Tushar},
+  booktitle = {Proceedings of the Ninth Annual Conference on Machine Learning and Systems},
+  year      = {2026}
+}
+```
+
+## License
+
+Chakra is released under the Apache License 2.0. Please see the [`LICENSE.md`](https://github.com/mlcommons/chakra/blob/main/LICENSE.md) file for more information.
