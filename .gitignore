@@ -18,3 +18,4 @@ trace_collection/post_execution/traces
 .secrets
 .env
 .vars
+.claude/worktrees/

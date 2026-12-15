@@ -1,0 +1,79 @@
+# Use case replay: how this consumer reads a rule finding.
+#
+# [suitable].rules: rules that must stay clean. Error gives NOT SUITABLE; warning, REVIEW.
+# [review].rules: rules a person should look at. Error or warning gives REVIEW.
+# [severity]: rule ID = severity (error, warning, info, pass) for this use case only.
+# [rules.<selector>]: rule settings for runs of this use case, as --set does.
+#   Fields: enabled, severity, message, exempt. A required rule cannot be changed.
+#   A --set option on the command line wins over this table.
+# A rule listed in no section is ignored. A rule in two sections is rejected.
+# The exit code is 1 when this use case grades the trace NOT SUITABLE.
+
+id = "SUI001"
+name = "Replay"
+description = '''
+Suitability (replay) for Replay: re-executing the recorded operators on hardware.
+Replay calls the real operators again, so it needs each operator to be callable and its inputs to be reconstructable.
+It uses collective and point-to-point communication calls.
+Replay reads them from the host-side `record_param_comms` operators (call name, process group, sizes and dtype), so it needs no device-side communication node.
+The communication node attributes (rules COM002 to COM008) are not a replay input, so replay grades them as review items.
+It also requires replay units: the outermost CPU nodes (`is_cpu_op` true) that carry a non-empty `op_schema`, with I/O that fits that schema.
+Replay runs a unit together with its whole subtree, so descendants are not graded.
+GPU kernels need no schema, because replay runs the CPU operator that launches them.
+Durations may be zero, because replay runs the operator and does not model its time.
+The verdict is the worst replay verdict among the rules that fired; the report lists which rules caused it.
+'''
+
+[suitable]
+rules = [
+    "MET011", # error: schema-unknown-type
+    "DAG001", # error: dag-duplicate-node
+    "DAG002", # error: dag-dangling-dep
+    "DAG003", # error: dag-self-dep
+    "DAG004", # error: dag-duplicate-dep
+    "DAG005", # error: dag-cycle
+    "DAG006", # warning: dag-mixed-cycle
+    "STO001", # error: sto-missing-info
+    "STO002", # error: sto-payload-mismatch
+    "STO003", # error: sto-unknown-level
+    "STO004", # error: sto-detail-mismatch
+    "STO005", # error: sto-unknown-op
+    "STO012", # error: sto-data-op-undefined
+    "OPS003", # error: op-schema-no-cpu
+    "OPS005", # error: op-schema-most-missing
+    "OPS006", # warning: op-schema-no-cpu-synthetic
+    "OPS007", # error: io-malformed
+    "OPS010", # error: io-cpu-missing-most
+]
+
+[review]
+rules = [
+    "MET001", # info: meta-missing-version
+    "MET002", # warning: meta-missing-pytorch-schema
+    "MET008", # warning: meta-unsupported-pytorch-schema
+    "COM001", # error: comm-no-device-data
+    "COM002", # error: comm-missing-type
+    "COM003", # error: comm-missing-size
+    "COM004", # warning: comm-missing-pg-name
+    "COM005", # error: comm-missing-src
+    "COM006", # error: comm-missing-dst
+    "COM007", # warning: comm-zero-size
+    "COM008", # error: comm-unknown-type
+    "COM010", # error: comm-negative-size
+    "STO006", # warning: sto-open-no-path
+    "STO007", # warning: sto-zero-size
+    "STO008", # warning: sto-block-no-device
+    "STO009", # warning: sto-block-zero-sectors
+    "STO011", # warning: sto-page-zero-pages
+    "OPS001", # warning: op-schema-missing
+    "OPS008", # warning: io-schema-arity
+    "OPS009", # warning: io-cpu-missing
+    "ATT001", # warning: attr-missing-converter
+    "ATT002", # warning: attr-unexpected-type
+    "ATT003", # warning: attr-invalid-id
+    "ATT004", # warning: attr-invalid-scope
+    "ATT005", # warning: attr-backward-link
+]
+
+[severity]
+OPS006 = "error" # replay has nothing to run, and a stripped capture looks the same
