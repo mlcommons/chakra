@@ -82,7 +82,11 @@ def test_report_links_every_rule_to_a_description(shipped_rules) -> None:
         text = reports.markdown.render_report([(trace, result)], shipped_rules, as_html=as_html)
         assert "#### MET009" in text
         assert "#### SUI001" in text
-        assert "(#MET009)" in text or 'href="#MET009"' in text
+        assert "(#met009)" in text or 'href="#met009"' in text
+    # The toc extension lowercases heading ids, so the link target must be lowercase
+    page = reports.REPORT_FORMATS["html"]([(trace, result)], shipped_rules)
+    assert 'id="met009"' in page
+    assert 'href="#met009"' in page
 
 
 def test_set_accepts_name_and_prefix(shipped_rules) -> None:

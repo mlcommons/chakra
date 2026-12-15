@@ -7,6 +7,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import quote
 
 from ..grading import Finding, TraceResult
 from ..rule_config import INFO, Rule
@@ -24,7 +25,7 @@ TOOL_NAME = "chakra-linter"
 
 def artifact_uri(trace: Path) -> str:
     """Return a SARIF URI: relative paths as given, absolute as file URIs."""
-    return trace.resolve().as_uri() if trace.is_absolute() else trace.as_posix()
+    return trace.resolve().as_uri() if trace.is_absolute() else quote(trace.as_posix())
 
 
 def sarif_rule(rule: Rule) -> dict:

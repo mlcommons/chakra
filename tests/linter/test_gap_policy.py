@@ -7,14 +7,13 @@ from chakra.src.linter import grading, linter, messages, rule_config
 from chakra.src.linter.catalog import shipped_rules
 from chakra.src.linter.linter_config import shipped_use_cases
 from chakra.src.linter.rule_family import GradedHit, Hit
+from families import default_messages
 
 
 def gap(rule: str) -> grading.Finding:
     """Build the gap of a bare hit."""
     hit = GradedHit.of(Hit(rule, [1], {"count": 1, "total": 1, "family": "f"}), shipped_rules()[rule].severity)
-    return grading.Finding.of(
-        hit, messages.render(messages.default_messages(), rule, facts={"schema": 0}, **hit.values)
-    )
+    return grading.Finding.of(hit, messages.render(default_messages(), rule, facts={"schema": 0}, **hit.values))
 
 
 def impacts(rule: str) -> dict[str, str]:
@@ -93,7 +92,7 @@ def test_grade_sorts_hits_without_a_trace() -> None:
     hits = [
         GradedHit.of(Hit(rule, [1], {"count": 1, "total": 1, "family": "f"}), "info") for rule in ("OPS002", "TIM004")
     ]
-    say = lambda hit: messages.render(messages.default_messages(), hit.rule, facts={"schema": 0}, **hit.values)  # noqa: E731
+    say = lambda hit: messages.render(default_messages(), hit.rule, facts={"schema": 0}, **hit.values)  # noqa: E731
     graded = grading.grade(hits, rules, shipped_use_cases(), say)
     # The hits arrive as OPS002, TIM004; grading lists them in catalog order
     assert [f.rule for f in graded.findings] == ["TIM004", "OPS002"]

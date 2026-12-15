@@ -131,6 +131,21 @@ $ chakra_jsonizer \
     --output_filename /path/to/output_json
 ```
 
+### Execution Trace Linter (chakra_linter)
+Grades finished `.et` files for replay, simulation and analysis, and reports the defect behind each gap. The verdict for the chosen use case sets the exit code: `0` for `READY` or `REVIEW`, `1` for `NOT SUITABLE`, `2` when the run cannot gate.
+
+```bash
+$ chakra_linter /path/to/traces \
+    --use-case replay \
+    --report-output report.md
+```
+
+- `--use-case` names `replay`, `simulator`, `analysis` or the path of a use case `.toml` file.
+- `--recursive` also grades traces in subfolders and below symlinked folders.
+- `--report-format html` writes an HTML report.
+- `--cli-output FILE --cli-format json|sarif` saves the findings for a dashboard.
+- See the [linter guide](src/linter/README.md) for the rules, the options and how to add a rule.
+
 ### Timeline Visualizer (chakra_timeline_visualizer)
 Visualizes the execution timeline of traces. This tool serves as a reference implementation for visualizing the simulation of Chakra traces. After simulating Chakra traces, you can visualize the timeline of operator executions. Update the simulator to present when operators are issued and completed. Below is the format needed:
 ```csv

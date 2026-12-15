@@ -11,6 +11,9 @@ from ..grading import TraceResult
 from ..rule_config import ERROR, WARNING
 from .common import trace_findings
 
+# Version of the entry layout; raise it when a key changes meaning
+SCHEMA_VERSION = 1
+
 
 def render_json(results: list[tuple[Path, TraceResult]]) -> str:
     """Render findings per trace, following ESLint's json formatter layout."""
@@ -25,11 +28,14 @@ def render_json(results: list[tuple[Path, TraceResult]]) -> str:
                 "message": str(f.label),
                 "count": f.count,
                 "ruleId": f.rule,
+                # A fatal finding keeps ESLint's severity "error"; this flag tells it apart
+                "fatal": f.rule == result.fatal_rule,
             }
             for f in findings
         ]
         entries.append(
             {
+                "schemaVersion": SCHEMA_VERSION,
                 "filePath": str(trace),
                 "messages": messages,
                 "errorCount": sum(f.severity == ERROR for f in findings),

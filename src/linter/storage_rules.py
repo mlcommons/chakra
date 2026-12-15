@@ -281,7 +281,11 @@ class StorageRules(RuleFamily):
     STO012 = defect(
         "STO012",
         node_type=DATA_OP_NODE,
-        when=lambda node: node.WhichOneof(OP_INFO) != "data_op" or node.data_op == DataOpType.DATA_OP_UNKNOWN,
+        when=lambda node: (
+            node.WhichOneof(OP_INFO) != "data_op"
+            or node.data_op not in DataOpType.values()
+            or node.data_op == DataOpType.DATA_OP_UNKNOWN
+        ),
         flagged=Node(id=1, type=DATA_OP_NODE),
         clean=Node(id=2, type=DATA_OP_NODE, data_op=DataOpType.DATA_OP_CHECKPOINT),
         name="sto-data-op-undefined",
@@ -289,6 +293,6 @@ class StorageRules(RuleFamily):
         message="data operation node without a defined data_op",
         description=(
             "A data operation node (dataloader, checkpoint or key-value transfer) lacks its data_op or sets "
-            "DATA_OP_UNKNOWN. Consumers cannot tell what the node does to storage."
+            "DATA_OP_UNKNOWN or a value outside the schema enum. Consumers cannot tell what the node does to storage."
         ),
     )

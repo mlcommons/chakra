@@ -42,6 +42,11 @@ def table(headers: list[str], body: list[list[str]]) -> list[str]:
     return lines
 
 
+def safe_name(trace: Path) -> str:
+    """Return the file name with the characters that break Markdown replaced."""
+    return re.sub(r"[`<>\[\]|\x00-\x1f\x7f]", "?", trace.name)
+
+
 def trace_anchors(results: list[tuple[Path, TraceResult]]) -> list[str]:
     """Return the heading anchor of each trace section, in order."""
     seen: Counter = Counter()
@@ -65,7 +70,7 @@ def summary_lines(results: list[tuple[Path, TraceResult]]) -> list[str]:
         impacts = [result.status(c)[0] for c in result.use_cases]
         body.append(
             [
-                f"[`{trace.name}`](#{anchor})",
+                f"[`{safe_name(trace)}`](#{anchor})",
                 f"{result.total:,}",
             ]
             + [status_cell(impact) for impact in impacts]
@@ -140,7 +145,7 @@ def markdown_block(trace: Path, result: TraceResult) -> list[str]:
     body = []
     for rule, severity, message in block_rows(result):
         label = f"**{severity}**" if severity == ERROR else severity
-        link = f"[`{rule}`](#{rule})" if rule else ""
+        link = f"[`{rule}`](#{rule.lower()})" if rule else ""
         body.append([link, label, message])
     return [*table(["Code", "State", "Description"], body), ""]
 
@@ -171,7 +176,7 @@ def render_report(
         # Horizontal rule separates consecutive traces
         lines += ["---", ""] if index else []
         lines += [
-            f"### `{trace.name}`",
+            f"### `{safe_name(trace)}`",
             "",
             f"- **Nodes:** {result.total:,}",
             f"- **Scan time:** {result.elapsed:.2f}s",

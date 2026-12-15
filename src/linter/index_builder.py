@@ -13,13 +13,18 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
+from zlib import error as ZlibError
 
 from chakra.schema.protobuf.et_def_pb2 import GlobalMetadata, Node
 from chakra.src.third_party.utils.protolib import openFileRd
+from google.protobuf.message import DecodeError
 
 from .origin import GENERATED_HEADER_ATTRS, TraceOrigin, infer_origin
 from .rule_config import Rule
 from .rule_family import RuleFamily
+
+# Failures that a damaged trace causes; any other error is a linter bug
+DECODE_ERRORS = (DecodeError, EOFError, ValueError, OSError, ZlibError)
 
 if TYPE_CHECKING:
     from .parallel import ShardResult
@@ -83,7 +88,7 @@ def merge_nested(mine: dict, theirs: dict) -> dict:
     return mine
 
 
-def merge_update(mine: Any, theirs: Any) -> Any:
+def merge_counts(mine: Any, theirs: Any) -> Any:
     """Fold a Counter: counts add per key."""
     mine.update(theirs)
     return mine
@@ -100,8 +105,8 @@ def merge_disjoint(mine: dict, theirs: dict) -> dict:
 # How merge folds one field of a later span into the earlier one; every
 # TraceIndex field declares a mode through `fact` or `own`
 MERGE_MODES: dict[str, Callable[[Any, Any], Any]] = {
-    "update": merge_disjoint,
-    "counter": merge_update,
+    "disjoint": merge_disjoint,
+    "counter": merge_counts,
     "nested": merge_nested,
     "union": operator.or_,
     "extend": operator.add,
@@ -138,17 +143,15 @@ class TraceIndex:
     """Compact per-node facts, one dictionary per fact, keyed by node ID."""
 
     path: Path = held(default_factory=Path)
-    file_name: str = held(default="")
-    file_size: int = held(default=0)  # bytes
     expected_nodes: int | None = held(default=None)  # prescan count; None if unscannable
     header: dict[str, object] = held(default_factory=dict)
     # Attribute names whose values the index stores; `value` reads only these
     stored: frozenset[str] = held(default_factory=frozenset)
-    node_type: dict[int, int] = fact("update", dict)
-    duration: dict[int, int] = fact("update", dict)
-    name: dict[int, str] = fact("update", dict)
-    ctrl_deps: dict[int, tuple[int, ...]] = fact("update", dict)
-    data_deps: dict[int, tuple[int, ...]] = fact("update", dict)
+    node_type: dict[int, int] = fact("disjoint", dict)
+    duration: dict[int, int] = fact("disjoint", dict)
+    name: dict[int, str] = fact("disjoint", dict)
+    ctrl_deps: dict[int, tuple[int, ...]] = fact("disjoint", dict)
+    data_deps: dict[int, tuple[int, ...]] = fact("disjoint", dict)
     # Bit i is set when attribute attr_bits[i] is present on the node
     attr_mask: dict[int, int] = own(default_factory=dict)  # merge renumbers it
     attr_bits: dict[str, int] = own(default_factory=dict)  # merge extends it
@@ -235,12 +238,13 @@ def read_varint(buf: bytes, pos: int) -> tuple[int, int]:
 
 
 def is_header_wire(buf: bytes) -> bool:
-    """Tell whether every top-level field is a length-delimited version or attr."""
+    """Tell whether every top-level field is length-delimited; unknown fields of a newer writer pass."""
     pos = 0
     try:
         while pos < len(buf):
             tag, pos = read_varint(buf, pos)
-            if tag & 7 != 2 or tag >> 3 not in (1, 2):
+            # A node starts with a varint field; a header holds only messages
+            if tag & 7 != 2:
                 return False
             size, pos = read_varint(buf, pos)
             pos += size
@@ -276,25 +280,10 @@ class IndexBuilder:
         self.families = tuple(f for f in families if f.reads_nodes())
         # Families to call per node type; filled on first sight of a type
         self.dispatch: dict[int, tuple[RuleFamily, ...]] = {}
-        self.index = TraceIndex(path=path, file_name=path.name, stored=frozenset(self.stored_attrs))
+        self.index = TraceIndex(path=path, stored=frozenset(self.stored_attrs))
         self.parallel = False  # true once a multiprocess read has been adopted
         # Attribute name to (bit, value kind, value store); see `plan_for`
         self.plan: dict[str, tuple[int, str | None, dict[int, object] | None]] = {}
-
-    @property
-    def path(self) -> Path:
-        """Trace file being processed."""
-        return self.index.path
-
-    @property
-    def file_name(self) -> str:
-        """Base name of the trace file."""
-        return self.index.file_name
-
-    @property
-    def file_size(self) -> int:
-        """Trace size in bytes."""
-        return self.index.file_size
 
     @staticmethod
     def count_nodes(path: Path) -> int | None:
@@ -335,9 +324,8 @@ class IndexBuilder:
             return None
 
     def prescan(self) -> None:
-        """Record file size and count nodes from length prefixes, no decode."""
+        """Count nodes from length prefixes, no decode."""
         index = self.index
-        index.file_size = index.path.stat().st_size
         index.expected_nodes = self.count_nodes(index.path)
 
     def build(
@@ -353,11 +341,13 @@ class IndexBuilder:
         Any trouble in the parallel read falls back to one process.
         """
         try:
+            # Opening here keeps the protobuf helper from printing, once per pass
+            self.index.path.open("rb").close()
             if not (jobs > 1 and self.decode_parallel(jobs, rules or {})):
                 self.decode()
         except SystemExit:  # the protobuf helper exits when a file will not open
             self.index.error = OSError(f"cannot open {self.index.path}")
-        except Exception as exc:  # noqa: BLE001 - any decode error is a defect
+        except DECODE_ERRORS as exc:
             self.index.error = exc
         return self.index
 
@@ -398,7 +388,6 @@ class IndexBuilder:
             return False
         expected = sum(shard.nodes for shard in shards)
         if self.on_progress:
-            index.file_size = index.path.stat().st_size
             index.expected_nodes = expected
         start = time.perf_counter()
 
@@ -450,6 +439,14 @@ class IndexBuilder:
         if self.on_progress:
             self.prescan()
         handle = openFileRd(str(index.path))
+        try:
+            self.read_nodes(handle)
+        finally:
+            handle.close()
+
+    def read_nodes(self, handle: Any) -> None:
+        """Read the header, then every node, from an open trace."""
+        index = self.index
         # The first message is the metadata header, not a node
         self.read_header(cast(BinaryIO, handle))
         expected = index.expected_nodes

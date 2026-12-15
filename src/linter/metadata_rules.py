@@ -18,6 +18,9 @@ from .rule_family import Hit, RuleFamily, rule
 from .sampling import SampleMap
 
 # Types a node may carry; INVALID_NODE (0) is the value of an unset type
+# Most rows of one rule that lists node types; the rest fold into one row
+TYPE_ROWS = 25
+
 KNOWN_TYPES = frozenset(NodeType.DESCRIPTOR.values_by_number) - {NodeType.INVALID_NODE}
 
 
@@ -279,11 +282,17 @@ class MetadataRules(RuleFamily):
     )
     def unknown_types(self, index: TraceIndex) -> list[Hit]:
         """Report each unknown node type with its node count."""
-        return [
-            Hit(self.MET011, self.type_ids.get(t, []), {"type": t, "count": count})
-            for t, count in index.type_counts.items()
-            if t not in KNOWN_TYPES
+        unknown = [(t, count) for t, count in index.type_counts.most_common() if t not in KNOWN_TYPES]
+        hits = [
+            Hit(self.MET011, self.type_ids.get(t, []), {"type": t, "count": count}) for t, count in unknown[:TYPE_ROWS]
         ]
+        # Types beyond the limit fold into one closing row
+        rest = unknown[TYPE_ROWS:]
+        if rest:
+            hits.append(
+                Hit(self.MET011, [], {"type": f"other ({len(rest):,} types)", "count": sum(c for _, c in rest)})
+            )
+        return hits
 
     @rule(
         MET012,
@@ -315,10 +324,15 @@ class MetadataRules(RuleFamily):
         """Report the node count of each type present in the trace."""
         if index.error:
             return []
-        return [
-            Hit(self.MET013, [], {"type": self.type_name(t), "count": count})
-            for t, count in index.type_counts.most_common()
-        ]
+        ranked = index.type_counts.most_common()
+        hits = [Hit(self.MET013, [], {"type": self.type_name(t), "count": count}) for t, count in ranked[:TYPE_ROWS]]
+        # Types beyond the limit fold into one closing row
+        rest = ranked[TYPE_ROWS:]
+        if rest:
+            hits.append(
+                Hit(self.MET013, [], {"type": f"other ({len(rest):,} types)", "count": sum(c for _, c in rest)})
+            )
+        return hits
 
     @rule(
         MET014,

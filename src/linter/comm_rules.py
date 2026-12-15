@@ -141,7 +141,8 @@ class CommRules(RuleFamily):
             "shape and dtype. Simulation cannot model the communications, and analysis cannot "
             "attribute their execution time. Replay rebuilds a collective from the arguments that the "
             "host-side operator records, so it needs no device-side node; a reviewer confirms that the "
-            "host-side arguments are complete."
+            "host-side arguments are complete. A coalesced or batched call can map several host-side calls to "
+            "one device node, so a share below the limit may be legitimate there."
         ),
     )
     def no_device_data(self, index: TraceIndex) -> list[Hit]:
@@ -197,7 +198,11 @@ class CommRules(RuleFamily):
         name="comm-missing-src",
         severity=ERROR,
         message="missing comm_src attribute",
-        description="A send or receive node lacks comm_src. Replay and simulation cannot identify the sending peer.",
+        description=(
+            "A send or receive node lacks comm_src. Replay and simulation cannot identify the sending peer. "
+            "The PyTorch converter writes comm_size and pg_name on a send or receive but not comm_src, so a "
+            "converted pipeline-parallel trace needs a producer that adds the peers."
+        ),
     )
     def missing_source(self, index: TraceIndex) -> list[Hit]:
         """Report point-to-point nodes without comm_src."""
@@ -208,7 +213,10 @@ class CommRules(RuleFamily):
         name="comm-missing-dst",
         severity=ERROR,
         message="missing comm_dst attribute",
-        description="A send or receive node lacks comm_dst. Replay and simulation cannot identify the receiving peer.",
+        description=(
+            "A send or receive node lacks comm_dst. Replay and simulation cannot identify the receiving peer. "
+            "The PyTorch converter does not write comm_dst on a send or receive; see COM005."
+        ),
     )
     def missing_destination(self, index: TraceIndex) -> list[Hit]:
         """Report point-to-point nodes without comm_dst."""

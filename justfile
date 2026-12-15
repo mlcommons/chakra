@@ -21,6 +21,20 @@ lint:
     uv run ruff check .
     uv run vulture src/ tests/
 
+# Add a defect rule stub to a linter family, for example `just new-rule DAG dag-unnamed-node COMP_NODE`
+new-rule *args:
+    uv run python -m chakra.src.linter.new_rule {{args}}
+
+# Grade traces from a source checkout, for example `just linter traces/ --use-case replay`
+[positional-arguments]
+linter *args:
+    uv run chakra_linter "$@"
+
+# Unit tests of the trace linter only. Add pytest options after the name, for example `just test-linter -k gate`
+[positional-arguments]
+test-linter *args:
+    CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests/linter "$@"
+
 # Lint the shell scripts in scripts/ with shellcheck
 lint-scripts:
     uvx --from shellcheck-py==0.11.0.1 shellcheck scripts/*.sh

@@ -17,7 +17,7 @@ from typing import Any
 from chakra.schema.protobuf.et_def_pb2 import Node
 
 from .catalog import build_families
-from .index_builder import IndexBuilder, TraceIndex
+from .index_builder import DECODE_ERRORS, IndexBuilder, TraceIndex
 from .rule_config import Rule
 from .rule_family import RuleFamily
 
@@ -174,13 +174,20 @@ def scan_shard(
         whole[shard.start : shard.end] as chunk,
     ):
         nodes = decode_nodes(chunk)
+        failure = None
         try:
             for done, node in enumerate(nodes, 1):
                 builder.add(node)
                 if _counts is not None and done % PROGRESS_EVERY == 0:
                     _counts[slot] = done
+        except DECODE_ERRORS as exc:
+            # Keep the text only; a live traceback would pin the mapped buffer
+            failure = f"{type(exc).__name__}: {exc}"
         finally:
             nodes.close()
+    # Raised outside the mapping, so the cause is not masked by a BufferError
+    if failure:
+        raise ValueError(f"shard at byte {shard.start} cannot be decoded: {failure}")
     if _counts is not None:
         _counts[slot] = shard.nodes
     return ShardResult(builder.index, families)
@@ -218,7 +225,8 @@ def scan_shards(
         max_workers=jobs, mp_context=context, initializer=_init_worker, initargs=(counts,)
     ) as pool:
         # Submit a bounded window ahead of the consumer, so that finished
-        # shards do not pile up in the parent
+        # shards do not pile up in the parent. The window covers every shard
+        # of a trace split by `split_trace`; it binds only for a longer list.
         window = min(len(shards), jobs * RANGES_PER_JOB)
         futures = deque(pool.submit(scan_shard, path, s, rules, i) for i, s in enumerate(shards[:window]))
         submitted = window

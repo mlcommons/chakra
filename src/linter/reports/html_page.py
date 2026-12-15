@@ -19,7 +19,7 @@ def html_block(trace: Path, result: TraceResult) -> list[str]:
     lines = [f'<span class="path">{html.escape(str(trace))}</span>']
     for rule, severity, message in block_rows(result):
         head, *more = message.split("\n")
-        link = f'<a href="#{rule}">{rule}</a>' if rule else ""
+        link = f'<a href="#{rule.lower()}">{rule}</a>' if rule else ""
         pad = " " * (CODE_WIDTH - len(rule))
         lines.append(
             f"  {link}{pad}  "

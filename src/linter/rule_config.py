@@ -51,6 +51,7 @@ class Rule:
     severity: str  # fatal, error, warning, info or pass
     message: str
     exempt: list[str] = field(default_factory=list)  # name patterns, if any
+    exemptable: bool = False  # the rule defines an exempt list, which may be emptied
     required: bool = False  # always runs, always at its severity
     noun: tuple[str, str] = ("node", "nodes")  # what the finding counts
     # Names the message may use; the owning family fills this in
@@ -138,12 +139,15 @@ def set_field(rule: Rule, key: str, value: str) -> Rule:
     if key == "severity":
         if value not in SEVERITIES:
             raise RuleConfigError(f"{where}: {value!r} not in {', '.join(SEVERITIES)}")
+        # The [severity] table rejects fatal; a gate rule is fatal by its definition only
+        if value == FATAL and rule.severity != FATAL:
+            raise RuleConfigError(f"{where}: only a rule that is fatal by definition can be fatal")
         return replace(rule, severity=value)
     if key == "message":
         check_template(rule.id, value, rule.placeholders)
         return replace(rule, message=value)
     if key == "exempt":
-        if not rule.exempt:
+        if not rule.exemptable:
             raise RuleConfigError(f"{where}: rule has no exempt list")
         return replace(rule, exempt=[p.strip() for p in value.split(",") if p.strip()])
     raise RuleConfigError(f"{where}: unknown field; settable: {', '.join(SETTABLE)}")

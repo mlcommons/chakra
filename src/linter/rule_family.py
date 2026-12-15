@@ -73,6 +73,7 @@ def declare(
         severity=severity,
         message=message,
         exempt=list(exempt),
+        exemptable=bool(exempt),
         required=required,
         noun=noun,
     )

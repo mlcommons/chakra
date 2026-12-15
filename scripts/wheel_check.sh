@@ -72,9 +72,20 @@ uv pip install --quiet --python "$python" "protobuf==$floor"
 "$python" -I -c "$check"
 
 # 3. The commands start. With no arguments, argparse exits with 2.
-for command in chakra_trace_link chakra_converter chakra_jsonizer chakra_timeline_visualizer chakra_visualizer; do
+for command in chakra_trace_link chakra_converter chakra_jsonizer chakra_linter chakra_timeline_visualizer chakra_visualizer; do
     "$work/venv/bin/$command" >/dev/null 2>&1 || [ $? -eq 2 ] || {
         echo "wheel_check: $command does not start" >&2
+        exit 1
+    }
+done
+# The use case files are package data, so a wheel without them lists none.
+use_cases=$("$work/venv/bin/chakra_linter" --list-use-cases --cli-color never) || {
+    echo "wheel_check: chakra_linter --list-use-cases fails" >&2
+    exit 1
+}
+for name in Replay Simulator Analysis; do
+    grep -q "$name" <<<"$use_cases" || {
+        echo "wheel_check: the wheel holds no $name use case file" >&2
         exit 1
     }
 done

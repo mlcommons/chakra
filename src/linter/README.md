@@ -2,7 +2,7 @@
 
 - **Problem:** teams share traces without a standard check, so defects surface late as misleading results in a downstream tool.
 - **Entry point:** runs standalone on finished `.et` files, with no other Chakra tool, as a quality gate before replay, simulation or analysis.
-  - **Python API (planned):** upstream tools such as the converter and generator import the same rules and get findings in memory, with no trace file and no command line call.
+  - **Python API:** `lint_trace` in [linter.py](linter.py) returns the findings in memory. With `jobs` above 1, call it below an `if __name__ == "__main__":` guard, as worker processes import the calling script again.
 - **Grading:** grades each trace per default use case: replay, simulator and analysis.
 - **Rating:** each use case lists the rules it reads, and the worst severity sets the degree of usability.
 - **Output:** a verdict per use case (`READY`, `REVIEW` or `NOT SUITABLE`) with the specific reason for each gap.
@@ -53,6 +53,21 @@ chakra_linter traces/ --use-case replay --report-output report.md
 - `REVIEW` does not gate. A person decides.
 - An `error` finding that the chosen use case does not list never changes the exit code.
 - `--list-rules` and `--list-use-cases` need no `--use-case`.
+
+### Options
+
+| Option | Effect |
+|--------|--------|
+| `--recursive` | Grade traces in subfolders, also below symlinked folders. |
+| `--report-output FILE` | Write the report; `-` prints it to stdout and replaces the console output. |
+| `--report-format markdown\|html` | Format of the report. |
+| `--cli-output FILE` | Also save the console output without color. |
+| `--cli-format text\|json\|sarif` | Format of the `--cli-output` file. JSON entries carry a `schemaVersion`. SARIF suits code-scanning dashboards. |
+| `--cli-color auto\|always\|never` | Color of the console output. |
+| `--jobs N` | Processes that decode a large trace; `0` picks one per core up to 8, `1` reads in one process. |
+| `--log-level LEVEL` | Verbosity of messages on stderr. |
+
+- Memory grows with the node count: about 1.8 KB per node, so a trace of 10 million nodes needs about 18 GB. With `--jobs`, the parent process peaks about 40% higher.
 - `--set <selector>.severity=<level>` wins over the use case file, including its `[severity]` re-grades: a finding that prints as `info` never fails the gate.
 
 ## Limits: What the linter cannot see
@@ -84,14 +99,14 @@ chakra_linter traces/ --use-case replay --report-output report.md
 - `IndexBuilder` in [index_builder.py](index_builder.py) reads the trace once and fills a `TraceIndex`. Rules read the index and never re-read the file.
 - A **fact** is one value per node, kept in a dictionary keyed by node ID. Examples: `node_type`, `duration`, `name`, `ctrl_deps`, `data_deps`.
 - The build runs in these steps:
-  1. Prescan: count nodes from the length prefixes without decoding. This gives progress totals and shard sizes.
+  1. Prescan: count nodes from the length prefixes without decoding. This gives progress totals; `split_trace` computes the shard sizes.
   2. Header: decode the first message into `index.header`.
   3. Node loop: decode each node once and call `add(node)`.
   4. Per node, `add` copies the compact facts into the index dictionaries and records which attributes the node carries as bits in `attr_mask`.
   5. Per node, `add` also stores the values of the attributes that families list in `stored_attrs`, then calls `observe(node, index)` on each family that declares the node type.
 - Large traces split into byte ranges (shards). Worker processes build one index per shard, and `TraceIndex.merge` folds them in file order.
 - Each field declares its merge mode with `fact(mode, factory)`:
-  - `update`: dictionaries keyed by node ID. A repeated ID across shards falls back to a one-pass read.
+  - `disjoint`: dictionaries keyed by node ID. A repeated ID across shards falls back to a one-pass read.
   - `counter`: counts add per key.
   - `nested`: dictionaries of dictionaries.
   - `union` and `extend`: sets and lists.
@@ -101,7 +116,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 ### Rules
 
 - A **rule** detects one defect in a trace.
-- A rule declares a severity (`error` or `warning`).
+- A rule declares a severity: `fatal`, `error`, `warning`, `info` or `pass`.
 - A rule knows nothing about who consumes the trace.
 
 ### Findings
@@ -180,7 +195,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 1. Generate the stub. The command picks the next free ID, writes the stub into the family module and lists the rule under `review` in every use case:
 
    ```bash
-   .venv/bin/python -m chakra.src.linter.new_rule DAG dag-unnamed-node COMP_NODE
+   just new-rule DAG dag-unnamed-node COMP_NODE
    ```
 
 2. Fill in the stub in the family module:
@@ -268,7 +283,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 2. List the rules that must stay clean: `[suitable]` with `rules = ["DAG005", ...]`.
 3. List the rules that need a person to look: `[review]` with `rules = ["DAG004", ...]`.
 4. Optional: add `[severity]` to grade a rule at another severity for this use case only.
-5. Confirm with `chakra_linter --list-use-cases`, then gate on it with `--use-case triage` or `--use-case path/to/triage.toml`.
+5. Gate on it with `--use-case path/to/triage.toml`. A file outside [use_cases/](use_cases) has no key until you give its path, so `--list-use-cases` alone does not list it.
 
 - The ID is `SUI` plus three digits. The ID and the name must be unique.
 - The key is the file name without `.toml`. A file may also hold `[rules.<selector>]` settings for runs of that use case.
@@ -313,6 +328,6 @@ chakra_linter traces/ --use-case replay --report-output report.md
 
 ### Check your work
 
-- `.venv/bin/python -m pytest tests/linter` fails on a duplicate ID or name, a gap in the numbering, an undeclared placeholder, a `defect` whose examples misbehave, an `error` or `warning` rule that no use case lists, and a shard merge that differs from a one-pass scan.
+- `just test tests/linter` fails on a duplicate ID or name, a gap in the numbering, an undeclared placeholder, a `defect` whose examples misbehave, an `error` or `warning` rule that no use case lists, and a shard merge that differs from a one-pass scan.
 - `chakra_linter --list-rules` and `chakra_linter --list-use-cases` show the new rule and the use cases that list it.
 - Run the linter on a trace that shows the defect and confirm the finding and the verdict.

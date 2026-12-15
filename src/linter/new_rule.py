@@ -16,7 +16,7 @@ from chakra.schema.protobuf import et_def_pb2
 
 from .catalog import FAMILIES
 from .linter_config import USE_CASES_DIR
-from .rule_config import RULE_NAME, SEVERITIES
+from .rule_config import ERROR, FATAL, INFO, PASSED, RULE_NAME, SEVERITIES, WARNING
 
 # Module of each name that a scaffolded rule uses: (module, relative level)
 NAME_HOMES = {
@@ -69,6 +69,10 @@ def add_imports(source: str, wanted: dict[str, tuple[str, int]]) -> str:
     return "\n".join(lines)
 
 
+# Constant of rule_config that holds each severity
+SEVERITY_CONSTANTS = {FATAL: "FATAL", ERROR: "ERROR", WARNING: "WARNING", INFO: "INFO", PASSED: "PASSED"}
+
+
 def scaffold(source: str, class_name: str, rule_id: str, name: str, node_type: str, severity: str) -> str:
     """Return the module source with a new defect rule at the end of the class."""
     tree = ast.parse(source)
@@ -79,13 +83,13 @@ def scaffold(source: str, class_name: str, rule_id: str, name: str, node_type: s
         "defect": NAME_HOMES["defect"],
         "Node": NAME_HOMES["Node"],
         node_type: NAME_HOMES["Node"],
-        severity.upper(): ("rule_config", 1),
+        SEVERITY_CONSTANTS[severity]: ("rule_config", 1),
     }
     stub = STUB.format(
         rule_id=rule_id,
         name=name,
         node_type=node_type,
-        severity_name=severity.upper(),
+        severity_name=SEVERITY_CONSTANTS[severity],
     )
     lines = source.split("\n")
     lines[found.end_lineno : found.end_lineno] = stub.rstrip("\n").split("\n")
@@ -131,20 +135,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("run the scaffold from a source checkout of Chakra, not an installed package")
     path = Path(inspect.getfile(family))
     rule_id = next_rule_id(family)
-    path.write_text(
-        scaffold(
-            path.read_text(encoding="utf-8"),
-            family.__name__,
-            rule_id,
-            args.name,
-            args.node_type,
-            args.severity,
-        ),
-        encoding="utf-8",
-    )
-    for use_case in sorted(USE_CASES_DIR.glob("*.toml")):
-        text = list_for_review(use_case.read_text(encoding="utf-8"), rule_id, args.name, args.severity)
-        use_case.write_text(text, encoding="utf-8")
+    # Build every new text first, so a failure leaves all files as they were
+    try:
+        edits = {
+            path: scaffold(
+                path.read_text(encoding="utf-8"), family.__name__, rule_id, args.name, args.node_type, args.severity
+            )
+        }
+        for use_case in sorted(USE_CASES_DIR.glob("*.toml")):
+            edits[use_case] = list_for_review(use_case.read_text(encoding="utf-8"), rule_id, args.name, args.severity)
+    except ValueError as exc:
+        parser.error(str(exc))
+    for target, text in edits.items():
+        target.write_text(text, encoding="utf-8")
     # Sort and wrap the new imports; the stub is correct without this step
     subprocess.run([sys.executable, "-m", "ruff", "check", "--select", "I", "--fix", "-q", str(path)], check=False)
     subprocess.run([sys.executable, "-m", "ruff", "format", "-q", str(path)], check=False)

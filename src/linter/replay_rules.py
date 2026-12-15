@@ -354,7 +354,8 @@ class ReplayRules(RuleFamily):
         message="no replayable CPU operators: {total} compute nodes, {schema} have op_schema",
         description=(
             "A captured trace has no replayable CPU operator: no CPU node with an op_schema, and no childless "
-            "node outside the exempt wrappers. Replay has nothing to run. OPS006 covers a synthetic trace."
+            "node outside the exempt wrappers. Replay has nothing to run. A trace with no compute node, such as a "
+            "storage-only trace, also triggers it: replay runs CPU operators only. OPS006 covers a synthetic trace."
         ),
     )
     def no_cpu_ops(self, index: TraceIndex) -> list[Hit]:
@@ -368,8 +369,8 @@ class ReplayRules(RuleFamily):
         values = {"total": index.type_counts[COMP_NODE], "schema": self.comp_schema}
         # Sample the compute nodes, or any node when none exist
         first_type = next(iter(index.type_counts))
-        ids = self.type_ids.get(COMP_NODE) or self.type_ids.get(first_type) or []
-        return [Hit(rule_id, ids, values, COMP_NODE)]
+        sampled = COMP_NODE if self.type_ids.get(COMP_NODE) else first_type
+        return [Hit(rule_id, self.type_ids.get(sampled) or [], values, sampled)]
 
     def io_hit(self, rule_id: str) -> list[Hit]:
         """Report replay units that break one I/O rule."""

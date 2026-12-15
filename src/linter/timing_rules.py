@@ -183,11 +183,12 @@ class TimingRules(RuleFamily):
             "The protobuf schema stores both cases as 0, so the linter cannot tell them apart. Analysis cannot "
             "place the node on the timeline or order it against other nodes. Replay and simulation do not use "
             "it. A trace in which no node has a start time is exempt, because the PyTorch converter never "
-            "writes one; synthetic traces are exempt too, because generators often omit timestamps."
+            "writes one. A single node at 0 is exempt, as a trace with relative timestamps starts at 0. Synthetic "
+            "traces are exempt too, because generators often omit timestamps."
         ),
     )
     def start_time_missing(self, index: TraceIndex) -> list[Hit]:
         """Report nodes with no start time in a captured trace where others have one."""
-        if index.origin is TraceOrigin.SYNTHETIC or not self.no_start or self.no_start == self.counted:
+        if index.origin is TraceOrigin.SYNTHETIC or self.no_start < 2 or self.no_start == self.counted:
             return []
         return [Hit(self.TIM004, self.no_start_ids, {"count": self.no_start, "total": self.counted})]

@@ -4,11 +4,10 @@ Report renderers: markdown, HTML, stylish CLI, JSON and SARIF.
 Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 
 from ..grading import TraceResult
-from ..rule_config import Rule
 from .common import trace_findings
 from .html_page import render_html
 from .json_report import render_json
@@ -26,11 +25,11 @@ __all__ = [
 
 # A format takes the results of the run and the effective rules
 Results = list[tuple[Path, TraceResult]]
-Renderer = Callable[[Results, Mapping[str, Rule]], str]
+Renderer = Callable[..., str]
 
 # CLI output formats a --cli-output file accepts
 CLI_FORMATS: dict[str, Renderer] = {
-    "text": lambda results, rules: render_stylish(results, False),
+    "text": lambda results, rules, gate="": render_stylish(results, False, gate),
     "json": lambda results, rules: render_json(results),
     "sarif": render_sarif,
 }

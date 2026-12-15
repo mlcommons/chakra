@@ -10,6 +10,11 @@ Chakra is under active development as a [MLCommons](https://mlcommons.org/en)® 
 
 Check out [`USER_GUIDE`](USER_GUIDE.md) for details.
 
+## Tools
+
+- `chakra_linter` grades a finished trace for replay, simulation and analysis. See the [linter guide](src/linter/README.md).
+- The [user guide](USER_GUIDE.md) describes the other tools.
+
 ## Resources
 
 Please find the following useful resources about Chakra:

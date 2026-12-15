@@ -4,14 +4,13 @@ Kineto device-link rules fed by the single pass over a trace.
 Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 """
 
-from collections import Counter
 from collections.abc import Iterable
 
 from chakra.schema.protobuf.et_def_pb2 import METADATA_NODE, Node
 
 from .index_builder import TraceIndex
 from .origin import TraceOrigin
-from .rule_config import ERROR, WARNING
+from .rule_config import WARNING
 from .rule_family import Hit, RuleFamily, rule
 from .sampling import Samples, tally
 
@@ -35,7 +34,6 @@ class KinetoRules(RuleFamily):
     def __init__(self, disabled: Iterable[str] = ()) -> None:
         """Start with no stream data."""
         super().__init__(disabled)
-        self.streams: Counter = Counter()
         self.host_ids = Samples()  # nodes off any device stream
         self.device_parents: dict[int, tuple[int, ...]] = {}  # off the default stream
 
@@ -51,7 +49,6 @@ class KinetoRules(RuleFamily):
         node_id = node.id
         # A mistyped stream reads as the default stream; ATT002 reports it
         stream = index.value("stream", node_id, DEFAULT_STREAM)
-        self.streams[stream] += 1
         if stream != DEFAULT_STREAM:
             self.device_parents[node_id] = index.ctrl_deps[node_id]
         else:
@@ -60,7 +57,7 @@ class KinetoRules(RuleFamily):
     @rule(
         KIN001,
         name="kineto-no-stream",
-        severity=ERROR,
+        severity=WARNING,
         message="no node runs on a device stream (no device data); disable KIN001 for CPU-only captures",
         description=(
             "No node runs on a device stream: every node has no stream attribute or reports the host stream "

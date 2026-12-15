@@ -19,10 +19,29 @@ def literal_list(text: str) -> list | None:
     return value if isinstance(value, list) else None
 
 
+# Deepest bracket nesting of a field; the parser's own limit varies by Python
+MAX_IO_DEPTH = 100
+
+
+def nesting_depth(text: str) -> int:
+    """Return the deepest bracket nesting of the text, quotes ignored."""
+    depth = deepest = 0
+    for char in text:
+        if char in "[{(":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif char in "]})":
+            depth -= 1
+    return deepest
+
+
 def parse_io(text: str) -> list | None:
     """Parse one I/O field; an empty string is an empty list, else None."""
     if not text:
         return []
+    # The same field must grade alike on every Python version
+    if nesting_depth(text) > MAX_IO_DEPTH:
+        return None
     # Fields are Python literals; the C JSON parser is 3x faster when it fits
     try:
         value = json.loads(text.replace("'", '"'))

@@ -6,9 +6,9 @@ import pytest
 from chakra.src.linter import index_builder, linter, reports
 from chakra.src.linter.catalog import shipped_rules
 from chakra.src.linter.environment import chakra_version
-from chakra.src.linter.messages import default_messages, render, rule_messages
+from chakra.src.linter.messages import render, rule_messages
 from chakra.src.linter.rule_config import apply_overrides
-from families import node, write_trace
+from families import default_messages, node, write_trace
 
 
 def trace(path: Path, count: int, pad: int = 0) -> Path:

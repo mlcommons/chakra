@@ -1,12 +1,21 @@
 """Helpers that build small generated traces and feed them to the linter."""
 
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 
 from chakra.schema.protobuf.et_def_pb2 import COMP_NODE, AttributeProto, GlobalMetadata, Node
+from chakra.src.linter.catalog import shipped_rules
 from chakra.src.linter.index_builder import IndexBuilder, TraceIndex
+from chakra.src.linter.messages import Messages, rule_messages
 from chakra.src.linter.rule_family import Hit, RuleFamily
 from chakra.src.third_party.utils.protolib import encodeMessage
+
+
+@cache
+def default_messages() -> Messages:
+    """Return the templates of the shipped rules, built once."""
+    return rule_messages(shipped_rules())
 
 
 def attr(name: str, value: object) -> AttributeProto:

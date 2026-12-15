@@ -14,7 +14,7 @@ name = "Simulator"
 description = '''
 Suitability (simulator) for Simulator: modeling execution time from the graph.
 The simulator does not run any operator; it predicts the run time, possibly for different hardware or a different configuration, from the structure of the graph and the cost of each node.
-It requires communication attributes (type, size and groups) to model collectives and point-to-point transfers.
+It requires communication attributes (type and size; groups are advised) to model collectives and point-to-point transfers.
 It also requires a duration or an I/O size for each compute node, so that the simulator can assign a cost to every node.
 It does not need an `op_schema` or a device link.
 It reads the attribute types (rule ATT002), because a mistyped `stream`, `comm_type` or `comm_size` reads as a default value and skews the cost.

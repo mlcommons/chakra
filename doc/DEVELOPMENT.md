@@ -63,6 +63,9 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just setup` | Installs the virtual environment. | - |
 | `just fmt` | Formats the code. Fixes the lint errors that ruff can fix. | - |
 | `just lint` | Checks the format, runs ruff, and runs vulture. | `python_lint.yml` |
+| `just new-rule` | Adds a defect rule stub to a linter family and lists it under review in every use case. Add the family prefix, the rule name and the node type. | - |
+| `just linter` | Runs `chakra_linter` from the checkout. Add the linter arguments, for example `just linter traces/ --use-case replay`. | - |
+| `just test-linter` | Runs only the tests of the trace linter in `tests/linter`. Add pytest options after the name. | - |
 | `just lint-scripts` | Lints the shell scripts in `scripts/` with shellcheck. | - |
 | `just types` | Type checks with pyright. | `python_lint.yml` |
 | `just test` | Runs the unit tests. Add pytest options after the name, for example `just test -k trace_link`. | `python_tests.yml` |
@@ -70,8 +73,8 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just gen-proto` | Generates the protobuf modules in `schema/protobuf/` from the `.proto` files. It needs a network. | - |
 | `just proto-check` | Generates the protobuf modules in a temporary folder and compares them with the committed ones. It writes nothing. | `python_tests.yml` |
 | `just proto-smoke` | Imports the generated protobuf modules with the newest and the oldest allowed protobuf. | `python_tests.yml` |
-| `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
-| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
+| `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. It also checks that `chakra_linter --list-use-cases` lists the three use case files that the wheel holds. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
+| `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces, including `chakra_linter` for the replay, simulator and analysis use cases. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
 | `just act` | Runs one workflow in Docker. Add a file name from `.github/workflows/`. The default is `python_lint.yml`. | - |
@@ -102,6 +105,7 @@ After a commit that formats many files, add its full hash to the file.
 | Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml` and `requirements-dev.txt`. Run `uv lock`, and commit `uv.lock`. `just test` fails when the two files differ. |
 | Review a Dependabot pull request for a development tool | Dependabot changes `pyproject.toml`, `requirements-dev.txt` and `uv.lock` together. Check that the pull request includes `requirements-dev.txt`. If it does not, set the same version there and push it to that branch. `just test` fails when the two files differ. |
 | Fix a conflict in `uv.lock` | Do not merge it by hand. Take the file from `main`, for example with `git checkout origin/main -- uv.lock`. Then run `uv lock`. |
+| Add a linter rule | Run `just new-rule <family prefix> <rule name> <node type>`, for example `just new-rule DAG dag-unnamed-node COMP_NODE`. Fill in the stub. See `src/linter/README.md`. |
 | Read a host trace in Python | Use `HostTrace.from_file` in `src/host_trace/trace.py`. `chakra_trace_link` and `chakra_converter` both use it. |
 | Support a new PyTorch trace format | Add an entry to `FORMAT_CHANGES` in `src/host_trace/versions.py`: the version, the PyTorch release and the keys that each node gains. A new schema number without a format change needs no change. |
 

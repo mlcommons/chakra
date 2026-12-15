@@ -6,6 +6,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -30,14 +31,29 @@ from .rule_config import Rule, RuleConfigError, apply_overrides, severity_pinned
 LOG_LEVELS = ("debug", "info", "warning", "error", "critical")
 
 
+def traces_in(folder: Path, recursive: bool) -> list[Path]:
+    """List the .et files of a folder, following symlinked folders."""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for root, dirs, files in os.walk(folder, followlinks=True):
+        # A symlink loop must end; each real folder is read once
+        real = os.path.realpath(root)
+        if real in seen:
+            dirs.clear()
+            continue
+        seen.add(real)
+        # The extension matches in any case, so a .ET trace is never skipped
+        found.extend(Path(root, f) for f in files if f.lower().endswith(".et"))
+        if not recursive:
+            dirs.clear()
+    return sorted(found)
+
+
 def collect_traces(paths: list[Path], recursive: bool = False) -> list[Path]:
     """Expand directories into their .et files, at any depth when recursive."""
-    pattern = "**/*" if recursive else "*"
     traces: list[Path] = []
     for path in paths:
-        # The extension matches in any case, so a .ET trace is never skipped
-        found = [p for p in path.glob(pattern) if p.suffix.lower() == ".et" and not p.is_dir()]
-        traces.extend(sorted(found) if path.is_dir() else [path])
+        traces.extend(traces_in(path, recursive) if path.is_dir() else [path])
     return traces
 
 
@@ -237,12 +253,16 @@ def unusable_run(args: argparse.Namespace) -> str:
 
 
 def write_outputs(
-    args: argparse.Namespace, results: list[tuple[Path, TraceResult]], rules: dict[str, Rule], show_cli: bool
+    args: argparse.Namespace,
+    results: list[tuple[Path, TraceResult]],
+    rules: dict[str, Rule],
+    show_cli: bool,
+    gate: str = "",
 ) -> bool:
     """Write the CLI file and the report; return False when a write fails."""
     try:
         if args.cli_output:
-            args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules) + "\n", encoding="utf-8")
+            args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules, gate=gate) + "\n", encoding="utf-8")
         if args.report_output:
             report = REPORT_FORMATS[args.report_format](results, rules)
             if show_cli:
@@ -257,6 +277,17 @@ def write_outputs(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the linter; a linter bug exits 2, as exit 1 means NOT SUITABLE."""
+    try:
+        return run(argv)
+    except Exception as exc:  # noqa: BLE001 - any bug must not look like a verdict
+        print(f"error: internal linter failure: {type(exc).__name__}: {exc}", file=sys.stderr)
+        # The traceback shows with --log-level debug
+        logging.getLogger(__name__).debug("internal linter failure", exc_info=True)
+        return 2
+
+
+def run(argv: list[str] | None = None) -> int:
     """Run the linter; return 0 suitable or review, 1 not suitable, 2 on bad usage."""
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -294,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     jobs = args.jobs if args.jobs > 0 else default_jobs()
     results = lint_traces(traces, rules, use_cases, color, show_cli, jobs, gate)
-    if not write_outputs(args, results, rules, show_cli):
+    if not write_outputs(args, results, rules, show_cli, gate):
         return 2
     if show_cli:
         print(stylish_summary(results, color))

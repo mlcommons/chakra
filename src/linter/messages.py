@@ -7,9 +7,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 import re
 import string
 from collections.abc import Mapping
-from functools import cache
 
-from .catalog import shipped_rules
 from .rule_config import LOG, Rule, RuleConfigError
 
 # Message template per rule ID
@@ -19,12 +17,6 @@ Messages = dict[str, str]
 def rule_messages(rules: Mapping[str, Rule]) -> Messages:
     """Return the template per rule."""
     return {rule_id: rule.message for rule_id, rule in rules.items()}
-
-
-@cache
-def default_messages() -> Messages:
-    """Return the templates of the shipped rules, built once."""
-    return rule_messages(shipped_rules())
 
 
 class Message(str):
