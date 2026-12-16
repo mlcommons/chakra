@@ -387,7 +387,8 @@ class ReplayRules(RuleFamily):
             "while most do. A replay unit is the outermost CPU node with an op_schema, run with its whole "
             "subtree. A node without an op_schema that has children acts as a wrapper, and replay moves to "
             "its children. A childless node without an op_schema, outside any replay unit, not of scope 7 "
-            "(a user label from record_function) and not matching an exempt pattern, has nothing to call. The report holds one finding per operator family, the name "
+            "(a user label from record_function) and not matching an exempt pattern, has nothing to call. "
+            "The report holds one finding per operator family, the name "
             "group derived from the node name (namespace, else leading words), so new operators appear "
             "without a rule change. OPS005 covers a trace where most replay units lack an op_schema."
         ),

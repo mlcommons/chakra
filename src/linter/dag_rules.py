@@ -10,7 +10,7 @@ from itertools import chain
 from chakra.schema.protobuf.et_def_pb2 import Node
 
 from .index_builder import TraceIndex
-from .rule_config import ERROR, WARNING
+from .rule_config import ERROR
 from .rule_family import Hit, RuleFamily, rule
 from .sampling import Samples, tally
 
