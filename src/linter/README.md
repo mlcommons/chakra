@@ -216,7 +216,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
    ```
 
 3. Decide which use cases need the rule, as in [task 6](#6-change-how-a-use-case-reads-a-rule).
-4. Run the tests: `.venv/bin/python -m pytest tests/linter`.
+4. Run the tests: `just test-linter`.
 
 - The tests fail until `when`, both example nodes, the message and the description are real. A leftover `TODO` also fails.
 - The catalog test runs the two example nodes of every `defect`, so no test file needs an edit.

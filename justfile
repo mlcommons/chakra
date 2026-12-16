@@ -22,8 +22,9 @@ lint:
     uv run vulture src/ tests/
 
 # Add a defect rule stub to a linter family, for example `just new-rule DAG dag-unnamed-node COMP_NODE`
+[positional-arguments]
 new-rule *args:
-    uv run python -m chakra.src.linter.new_rule {{args}}
+    uv run python -m chakra.src.linter.new_rule "$@"
 
 # Grade traces from a source checkout, for example `just linter traces/ --use-case replay`
 [positional-arguments]
