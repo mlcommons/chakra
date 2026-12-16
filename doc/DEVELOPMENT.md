@@ -42,22 +42,6 @@ just gate
 
 `just setup` installs Python 3.11 and the development tools. `just gate` must pass before you start to change code.
 
-## The classic setup
-
-The `pip` setup still works. Use Python 3.11, the version that CI uses.
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -e . -r requirements-dev.txt
-python -m pytest tests
-ruff format --check --diff . && ruff check . && pyright && vulture src/ tests/
-```
-
-The install is editable: a change to the code takes effect at once. Run it in a clone of the repository, not in a zip download. Many tests and checks run `git`. `pip` does not read `uv.lock`.
-
-After you change a `.proto` file, run `scripts/gen_proto.sh` and commit the result. It needs only Python and a network. `scripts/gen_proto.sh --check` compares without writing. The script uses `python3`. To use another Python, set `PYTHON`, for example `PYTHON=python3.11 scripts/gen_proto.sh`.
-
 ## Daily steps
 
 ```mermaid
@@ -89,7 +73,7 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
 | `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
-| `just requirements-dev` | Writes the deprecated `requirements-dev.txt` from the dev group in `uv.lock`, for the pip setup. Run it after `uv lock`. It is not part of the gate. | - |
+| `just requirements-dev` | Writes the deprecated `requirements-dev.txt` from the dev group in `uv.lock`, for people who still install the tools with pip. Run it after `uv lock`. It is not part of the gate. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
 | `just act` | Runs one workflow in Docker. Add a file name from `.github/workflows/`. The default is `python_lint.yml`. | - |
 | `just ci-github-lint` | Lints the workflow files with actionlint in Docker. It is not part of the gate. | - |

@@ -32,7 +32,7 @@ just setup   # Python 3.11, development tools
 just gate    # lint, types, tests and more
 ```
 
-The pip setup still works. The [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md) explains both setups, the daily steps, and how to run the CI workflows on your computer.
+The [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md) explains the setup, the daily steps, and how to run the CI workflows on your computer.
 
 ## Documentation
 

@@ -505,7 +505,6 @@ def test_readme_has_a_short_development_section() -> None:
     assert "just setup" in section
     assert "just gate" in section
     assert "(https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)" in section  # absolute: PyPI shows it
-    assert "pip setup still works" in section  # nobody has to move to uv
 
 
 def test_relative_links_in_the_docs_resolve() -> None:
@@ -531,7 +530,7 @@ def test_new_docs_use_short_sentences() -> None:
     texts = {
         "doc/DEVELOPMENT.md": (ROOT / "doc/DEVELOPMENT.md").read_text(),
         "README.md Development": _section(readme, "## Development"),
-        "USER_GUIDE.md uv": _section(user_guide, "### Alternative: install with uv"),
+        "USER_GUIDE.md Installation": _section(user_guide, "## Installation"),
     }
     for name, text in texts.items():
         for sentence in _prose_sentences(text):
@@ -551,10 +550,15 @@ def test_developer_guide_says_what_to_use_on_windows() -> None:
     assert "Ubuntu" not in section  # nobody tested Ubuntu
 
 
-def test_user_guide_shows_the_uv_install() -> None:
-    user_guide = _section((ROOT / "USER_GUIDE.md").read_text(), "### Alternative: install with uv")
+def test_user_guide_installs_with_uv_and_keeps_pip_as_the_alternative() -> None:
+    # uv is the main path. End users can still install from PyPI with pip (#264).
+    user_guide = (ROOT / "USER_GUIDE.md").read_text()
+    pypi = _section(user_guide, "### Install from PyPI")
     for command in ("uv venv", "uv pip install mlc-chakra"):
-        assert command in user_guide
+        assert command in pypi
+    alternative = _section(user_guide, "### Alternative: install with pip")
+    for command in ("python3 -m venv", "pip install mlc-chakra"):
+        assert command in alternative
 
 
 def test_developer_guide_lists_every_recipe() -> None:
@@ -576,20 +580,6 @@ def test_section_ignores_comment_lines_in_code_blocks() -> None:
     assert "other" not in section
 
 
-def test_classic_setup_uses_python_3_11_and_the_lint_commands() -> None:
-    # The setup uses Python 3.11 and runs the lint commands that the Python Lint workflow runs.
-    section = _section((ROOT / "doc" / "DEVELOPMENT.md").read_text(), "## The classic setup")
-    assert "python3.11 -m venv" in section
-    for command in ("ruff check .", "pyright", "vulture src/ tests/"):
-        assert command in section
-
-
-def test_docs_do_not_promise_the_end_of_the_pip_setup() -> None:
-    # The owner decides when the pip setup ends, and says so in the repository. A guide must not announce it.
-    for name in ("README.md", "doc/DEVELOPMENT.md"):
-        assert "retire" not in (ROOT / name).read_text().lower(), f"{name} announces the end of the pip setup"
-
-
 def test_developer_guide_explains_the_lock_file() -> None:
     guide = (ROOT / "doc" / "DEVELOPMENT.md").read_text()
     section = _section(guide, "## The lock file")
@@ -598,7 +588,6 @@ def test_developer_guide_explains_the_lock_file() -> None:
     tasks = _section(guide, "## Common tasks")
     assert tasks.count("uv lock") >= 3  # new dependency, new tool, and a conflict in uv.lock
     assert "by hand" in tasks
-    assert "uv.lock" in _section(guide, "## The classic setup")  # pip does not read it
 
 
 def test_developer_guide_explains_the_blame_ignore_file() -> None:

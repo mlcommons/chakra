@@ -12,18 +12,16 @@ This guide is for people who use Chakra. If you change the Chakra code, read the
 ### Requirements
 
 * **Python 3.11 or later.** CI tests Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Linux. The [version bounds](doc/DEVELOPMENT.md#version-bounds) say why 3.11 is the lowest.
-* **pip**, which comes with Python in a virtual environment.
-
-Check your Python version with `python3 --version`. If it is older than 3.11, use `python3.11` (or a newer one) in the commands below.
+* **[uv](https://docs.astral.sh/uv/)**, or `pip`, which comes with Python in a virtual environment.
 
 ### Install from PyPI
 
-Chakra is on PyPI as `mlc-chakra`. Install it in a virtual environment.
+Chakra is on PyPI as `mlc-chakra`. Install it in a virtual environment. `uv` installs Python 3.11 for you if you do not have it.
 
 ```bash
-python3 -m venv chakra_env
+uv venv chakra_env --python 3.11
 source chakra_env/bin/activate
-pip install mlc-chakra
+uv pip install mlc-chakra
 ```
 
 Check that the tools run:
@@ -32,15 +30,17 @@ Check that the tools run:
 chakra_trace_link --help
 ```
 
-### Alternative: install with uv
+### Alternative: install with pip
 
-[uv](https://docs.astral.sh/uv/) can replace `venv` and `pip`. The steps are the same as above.
+You can use `venv` and `pip` instead of uv. The steps are the same as above.
 
 ```bash
-uv venv --python 3.11
-source .venv/bin/activate
-uv pip install mlc-chakra
+python3 -m venv chakra_env
+source chakra_env/bin/activate
+pip install mlc-chakra
 ```
+
+Check your Python version with `python3 --version`. If it is older than 3.11, use `python3.11` (or a newer one) in the first command.
 
 ### Install from source (for contributors)
 
@@ -58,10 +58,10 @@ just setup
 
 ### Uninstall
 
-Run this in the virtual environment. With uv, run `uv pip uninstall mlc-chakra`.
+Run this in the virtual environment. With pip, run `pip uninstall mlc-chakra`.
 
 ```bash
-pip uninstall mlc-chakra
+uv pip uninstall mlc-chakra
 ```
 
 ## Quick start
@@ -199,5 +199,5 @@ pip install --upgrade mlc-chakra
 Before the rename, the package was called `chakra`. If you installed it then, remove it before you install `mlc-chakra`. Both packages provide the same `chakra` import package, so both together leave two installs that own the same files.
 
 ```bash
-pip uninstall chakra
+uv pip uninstall chakra    # or: pip uninstall chakra
 ```
