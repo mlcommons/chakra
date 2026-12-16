@@ -66,6 +66,7 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just new-rule` | Adds a defect rule stub to a linter family and lists it under review in every use case. Add the family prefix, the rule name and the node type. | - |
 | `just linter` | Runs `chakra_linter` from the checkout. Add the linter arguments, for example `just linter traces/ --use-case replay`. | - |
 | `just test-linter` | Runs only the tests of the trace linter in `tests/linter`. Add pytest options after the name. | - |
+| `just test-linter-newest` | Runs the trace linter tests on Python 3.14. CI runs it as `python-tests-newest`. | - |
 | `just lint-scripts` | Lints the shell scripts in `scripts/` with shellcheck. | - |
 | `just types` | Type checks with pyright. | `python_lint.yml` |
 | `just test` | Runs the unit tests. Add pytest options after the name, for example `just test -k trace_link`. | `python_tests.yml` |

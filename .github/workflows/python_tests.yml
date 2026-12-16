@@ -61,4 +61,4 @@ jobs:
       run: uv tool install rust-just==1.59.0
 
     - name: Run Linter Tests on Python 3.14
-      run: just UV_PYTHON=3.14 test-linter
+      run: just test-linter-newest
