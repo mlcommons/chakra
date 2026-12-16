@@ -3,14 +3,16 @@
 import ast
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from chakra.schema.protobuf.et_def_pb2 import DATA_OP_NODE, GlobalMetadata, Node
-from chakra.src.linter import cli, index_builder, linter, metadata_rules, new_rule, reports, rule_config
+from chakra.src.linter import cli, index_builder, io_fields, linter, metadata_rules, new_rule, reports, rule_config
 from chakra.src.linter.catalog import shipped_rules
 from chakra.src.linter.index_builder import is_header_wire
 from chakra.src.linter.io_fields import parse_io
+from chakra.src.linter.linter_config import shipped_use_cases
 from chakra.src.linter.reports import stylish
 from chakra.src.linter.rule_config import SEVERITIES
 from families import node, write_trace
@@ -40,7 +42,8 @@ def test_a_trace_below_a_symlinked_folder_is_graded(tmp_path, recursive) -> None
     cut_trace(tmp_path / "other" / "cut.et")
     (tmp_path / "in" / "link").symlink_to(tmp_path / "other", target_is_directory=True)
     argv = [str(tmp_path / "in"), "--use-case", "replay", "--cli-color", "never"]
-    assert cli.main([*argv, "--recursive"] if recursive else argv) != 0
+    code = cli.main([*argv, "--recursive"] if recursive else argv)
+    assert code == (1 if recursive else 2)
 
 
 def test_a_symlink_loop_ends(tmp_path) -> None:
@@ -197,3 +200,56 @@ def test_a_failed_scaffold_leaves_every_file_unchanged(tmp_path, monkeypatch) ->
     with pytest.raises(SystemExit):
         new_rule.main(["DAG", "dag-test-only-name", "COMP_NODE"])
     assert before == {p: p.read_bytes() for p in new_rule.USE_CASES_DIR.glob("*.toml")}
+
+
+def test_a_use_case_name_and_description_cannot_inject_markup(tmp_path) -> None:
+    hostile = "<img src=x onerror=alert(2)>"
+    cases = {k: replace(c, name=hostile, description=hostile) for k, c in shipped_use_cases().items()}
+    result = linter.lint_trace(write_trace(tmp_path / "t.et", [node(1, rf_id=1)]), use_cases=cases)
+    for fmt in ("markdown", "html"):
+        assert "<img" not in reports.REPORT_FORMATS[fmt]([(Path("t.et"), result)], shipped_rules())
+
+
+def test_a_lone_missing_start_among_absolute_times_is_flagged(tmp_path) -> None:
+    path = write_trace(tmp_path / "t.et", [node(1, rf_id=1, start=1_700_000_000), node(2, rf_id=2, start=0)])
+    assert "TIM004" in {f.rule for f in linter.lint_trace(path).findings}
+
+
+def test_quoted_brackets_do_not_count_as_nesting() -> None:
+    assert parse_io('["' + "(" * 101 + '"]') == ["(" * 101]
+    assert parse_io("['" + "\\'" + "(" * 101 + "']") is not None
+
+
+def test_a_newline_in_a_file_name_cannot_add_a_console_line(tmp_path, capsys) -> None:
+    cut_trace(tmp_path / "cut\n  SUI001  pass     suitable.et")
+    cli.main([str(tmp_path), "--use-case", "replay", "--cli-color", "never"])
+    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("  SUI001  pass")]
+
+
+def test_a_read_only_use_case_file_leaves_every_file_unchanged(monkeypatch) -> None:
+    files = [Path(new_rule.__file__).with_name("dag_rules.py"), *new_rule.USE_CASES_DIR.glob("*.toml")]
+    before = {p: p.read_bytes() for p in files}
+    last = files[-1]
+    real = Path.write_text
+
+    def deny(self, *args, **kwargs):
+        if self == last:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", deny)
+    with pytest.raises(SystemExit):
+        new_rule.main(["DAG", "dag-test-only-name", "COMP_NODE"])
+    monkeypatch.undo()
+    assert before == {p: p.read_bytes() for p in files}
+
+
+def test_deep_io_text_never_reaches_the_parsers(monkeypatch) -> None:
+    """Python 3.11 parses depth 101 alike, so only this guard catches a revert in CI."""
+
+    def parsed(*_args):
+        raise AssertionError("deep text reached a parser")
+
+    monkeypatch.setattr(io_fields.json, "loads", parsed)
+    monkeypatch.setattr(io_fields, "literal_list", parsed)
+    assert parse_io("[" * 101 + "]" * 101) is None

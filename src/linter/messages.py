@@ -51,9 +51,15 @@ def sample_text(message: str, ids: list[int] | None) -> str:
 
 # Control characters of a trace value could drive the terminal
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+PATH_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 # Stand-in for a placeholder that a finding cannot fill
 NOT_AVAILABLE = "n/a"
+
+
+def path_text(path: object) -> str:
+    """Format a file path for one console line; every control character, newlines too, becomes ?."""
+    return PATH_CONTROL_CHARS.sub("?", str(path))
 
 
 def placeholder_text(value: object) -> str:

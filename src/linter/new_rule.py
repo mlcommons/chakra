@@ -6,6 +6,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 
 import argparse
 import ast
+import contextlib
 import inspect
 import subprocess
 import sys
@@ -146,8 +147,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             edits[use_case] = list_for_review(use_case.read_text(encoding="utf-8"), rule_id, args.name, args.severity)
     except ValueError as exc:
         parser.error(str(exc))
-    for target, text in edits.items():
-        target.write_text(text, encoding="utf-8")
+    originals = {target: target.read_text(encoding="utf-8") for target in edits}
+    try:
+        for target, text in edits.items():
+            target.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        # Put back every file already written, so a failure leaves all as they were
+        for target, text in originals.items():
+            with contextlib.suppress(OSError):
+                target.write_text(text, encoding="utf-8")
+        parser.error(f"cannot write {exc.filename}: {exc.strerror}; no file was changed")
     # Sort and wrap the new imports; the stub is correct without this step
     subprocess.run([sys.executable, "-m", "ruff", "check", "--select", "I", "--fix", "-q", str(path)], check=False)
     subprocess.run([sys.executable, "-m", "ruff", "format", "-q", str(path)], check=False)

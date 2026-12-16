@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from ..grading import NOT_SUITABLE, TraceResult
-from ..messages import placeholder_text
+from ..messages import path_text
 from ..rule_config import ERROR, WARNING
 from .common import (
     CODE_WIDTH,
@@ -53,7 +53,7 @@ def stylish_block(
     gate: str = "",
 ) -> list[str]:
     """Render one trace's path, node total, rules, then its suitability; `gate` names the gating use case."""
-    lines = [paint(placeholder_text(trace), "4", color)]
+    lines = [paint(path_text(trace), "4", color)]
     for code, severity, text in stylish_rows(result):
         lines += row_line(code, severity, text, FINDING_STYLE[severity], color)
     return [*lines, *suitability_lines(result, color, gate), ""]

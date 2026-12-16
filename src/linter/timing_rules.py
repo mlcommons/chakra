@@ -64,6 +64,7 @@ class TimingRules(RuleFamily):
         self.device_zero_ids = Samples()
         self.no_start = 0  # nodes whose start_time_micros is missing or 0
         self.no_start_ids = Samples()
+        self.first_has_no_start = False  # the first node sits at 0, as in a relative trace
 
     def add(self, node: Node, index: TraceIndex) -> None:
         """Record the duration and start time of one node."""
@@ -72,6 +73,7 @@ class TimingRules(RuleFamily):
             return
         self.counted += 1
         if node.start_time_micros == 0:
+            self.first_has_no_start = self.first_has_no_start or self.counted == 1
             self.no_start += 1
             self.no_start_ids.keep(node.id)
         on_device = index.value("stream", node.id, DEFAULT_STREAM) != DEFAULT_STREAM
@@ -173,6 +175,11 @@ class TimingRules(RuleFamily):
             return [Hit(self.TIM003, self.zero_node_ids, {"count": self.zero, "total": self.counted})]
         return []
 
+    @property
+    def lone_first_node(self) -> bool:
+        """True when only the first node is at 0, as a relative trace starts."""
+        return self.no_start == 1 and self.first_has_no_start
+
     @rule(
         TIM004,
         name="start-time-missing",
@@ -183,12 +190,17 @@ class TimingRules(RuleFamily):
             "The protobuf schema stores both cases as 0, so the linter cannot tell them apart. Analysis cannot "
             "place the node on the timeline or order it against other nodes. Replay and simulation do not use "
             "it. A trace in which no node has a start time is exempt, because the PyTorch converter never "
-            "writes one. A single node at 0 is exempt, as a trace with relative timestamps starts at 0. Synthetic "
+            "writes one. A first node at 0 is exempt, as a trace with relative timestamps starts at 0. Synthetic "
             "traces are exempt too, because generators often omit timestamps."
         ),
     )
     def start_time_missing(self, index: TraceIndex) -> list[Hit]:
         """Report nodes with no start time in a captured trace where others have one."""
-        if index.origin is TraceOrigin.SYNTHETIC or self.no_start < 2 or self.no_start == self.counted:
+        if (
+            index.origin is TraceOrigin.SYNTHETIC
+            or not self.no_start
+            or self.no_start == self.counted
+            or self.lone_first_node
+        ):
             return []
         return [Hit(self.TIM004, self.no_start_ids, {"count": self.no_start, "total": self.counted})]

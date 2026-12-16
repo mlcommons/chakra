@@ -76,7 +76,7 @@ def summary_lines(results: list[tuple[Path, TraceResult]], as_html: bool = False
             ]
             + [status_cell(impact) for impact in impacts]
         )
-    headers = ["Trace", "Nodes", *(c.name for c in use_cases_of(results).values())]
+    headers = ["Trace", "Nodes", *(cell(c.name) for c in use_cases_of(results).values())]
     return [
         "## Summary",
         "",
@@ -137,7 +137,7 @@ def rule_descriptions(rules: Mapping[str, Rule], use_cases: Mapping[str, UseCase
         lines += [f"#### {rule.id}", "", f"- **State:** {state}"]
         lines += [f"- {rule.description}", ""]
     for use_case in use_cases.values():
-        lines += [f"#### {use_case.id}", "", f"- {use_case.description}", ""]
+        lines += [f"#### {use_case.id}", "", f"- {cell(use_case.description)}", ""]
     return lines
 
 

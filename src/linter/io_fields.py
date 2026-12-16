@@ -24,10 +24,22 @@ MAX_IO_DEPTH = 100
 
 
 def nesting_depth(text: str) -> int:
-    """Return the deepest bracket nesting of the text, quotes ignored."""
+    """Return the deepest bracket nesting of the text; quoted text is skipped."""
     depth = deepest = 0
+    quote = ""
+    escaped = False
     for char in text:
-        if char in "[{(":
+        if quote:
+            # A backslash escapes the next character, so an escaped quote stays inside
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char in "[{(":
             depth += 1
             deepest = max(deepest, depth)
         elif char in "]})":
