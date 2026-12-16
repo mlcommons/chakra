@@ -148,9 +148,9 @@ Shell scripts live in `scripts/`. `just lint-scripts` checks them with shellchec
 
 ## Python version
 
-`just` runs `uv` with Python 3.11, the version that CI uses. `uv` installs it for you. If you run `uv` yourself, add `--python 3.11`.
+The `.python-version` file holds Python 3.11, the version that CI uses. `uv` and `just` read it, and `uv` installs that Python for you. You do not need `--python` when you run `uv` yourself in this folder.
 
-We do not ship a `.python-version` file. Your pyenv or mise setup stays as it is.
+pyenv, mise and asdf also read `.python-version`, so in this folder they select Python 3.11 too.
 
 ## Version bounds
 
@@ -158,7 +158,7 @@ This table says why each bound is what it is, and what to change with it.
 
 | Bound | Why | Change it together with |
 |---|---|---|
-| `requires-python = ">=3.11"` in `pyproject.toml` | `traceinsight` (the package that replaced the pinned HTA), protobuf 7.x and `grpcio-tools` 1.83 and later need Python 3.10 or later. The floor is 3.11, not 3.10, for two reasons. CPython 3.10 stopped getting security fixes in October 2026, and 3.11 gets them until October 2027. pandas 3 also needs 3.11. | `UV_PYTHON` in the `justfile`, `target-version` of ruff, the Python versions in `clean_install_tests.yml`, the Python 3.11 in `tests/test_tooling.py`, the Python 3.11 text and the list of tested Python versions in `README.md` and `USER_GUIDE.md`, and `uv.lock` (run `uv lock`). |
+| `requires-python = ">=3.11"` in `pyproject.toml` | `traceinsight` (the package that replaced the pinned HTA), protobuf 7.x and `grpcio-tools` 1.83 and later need Python 3.10 or later. The floor is 3.11, not 3.10, for two reasons. CPython 3.10 stopped getting security fixes in October 2026, and 3.11 gets them until October 2027. pandas 3 also needs 3.11. | `.python-version`, `target-version` of ruff, the Python versions in `clean_install_tests.yml`, the Python 3.11 in `tests/test_tooling.py`, the Python 3.11 text and the list of tested Python versions in `README.md` and `USER_GUIDE.md`, and `uv.lock` (run `uv lock`). |
 | `protobuf>=6.31.1` in `pyproject.toml` | The committed `*_pb2.py` files are gencode 6.31.1. Protobuf does not allow new generated code with an older runtime ([#258](https://github.com/mlcommons/chakra/pull/258)). | Raise it whenever you raise `GRPCIO_TOOLS` in `scripts/gen_proto.sh`. Run `just gen-proto`, then raise this bound to the new gencode version. You can raise the bound alone. `just proto-smoke` fails when the generated code is newer than the bound. |
 | `protobuf<8` in `pyproject.toml` | [#258](https://github.com/mlcommons/chakra/pull/258) took the bound from the protobuf documentation: generated code from version 3.20.0 on stays supported until at least 8.x.y. | Raise it, then check that every job of `clean_install_tests.yml` passes. |
 | `grpcio-tools==1.80.0` in `scripts/gen_proto.sh` | It is not a dependency of the package. Its `protoc` makes the committed generated code. A fixed version stops that code from changing by itself ([#258](https://github.com/mlcommons/chakra/pull/258)). | The `protobuf` lower bound, as in the row above. |

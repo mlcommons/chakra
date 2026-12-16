@@ -157,28 +157,22 @@ SETUP_PYTHON_WORKFLOWS = {"install_timing.yml"}
 
 
 @COUPLED
-def test_uv_python_matches_ci_and_requires_python() -> None:
-    # `just` runs uv with this Python, in CI too. A workflow must not pick another one, except the clean-install matrix.
-    match = re.search(r'^export UV_PYTHON := "([0-9.]+)"', (ROOT / "justfile").read_text(), re.MULTILINE)
-    assert match is not None
-    version = match.group(1)
+def test_python_version_file_matches_ci_and_requires_python() -> None:
+    # uv and `just` take Python from .python-version, in CI too. A workflow must not pick another one, except the
+    # clean-install matrix. UV_PYTHON would override the file.
+    version = (ROOT / ".python-version").read_text().strip()
+    assert re.fullmatch(r"[0-9]+\.[0-9]+", version), f".python-version holds {version!r}, not a major.minor version"
+    assert re.search(r'^python := trim\(read\("\.python-version"\)\)$', (ROOT / "justfile").read_text(), re.MULTILINE)
     for name, text in _workflow_texts().items():
         if name not in SETUP_PYTHON_WORKFLOWS:
             assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"
-        assert "UV_PYTHON" not in text, f"{name} overrides the Python of the justfile"
+        assert "UV_PYTHON" not in text, f"{name} overrides the Python of .python-version"
     matrix = re.search(r"python-version:\s*\[([^\]]*)\]", _workflow_texts()["clean_install_tests.yml"])
     assert matrix is not None
     assert f"'{version}'" in matrix.group(1)
     floor = re.search(r">=\s*([0-9.]+)", _pyproject()["project"]["requires-python"])
     assert floor is not None
     assert tuple(map(int, floor.group(1).split("."))) <= tuple(map(int, version.split(".")))
-
-
-def test_python_version_file_is_not_shipped_yet() -> None:
-    # pyenv, mise and asdf read a .python-version file. It would reach people who do not use uv, and could stop
-    # their `python` command. `just` pins Python with UV_PYTHON instead. Add the file when the pip setup is retired,
-    # and delete this test then.
-    assert not (ROOT / ".python-version").exists()
 
 
 def test_uv_installs_the_dev_group_by_default() -> None:
@@ -492,12 +486,12 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
     assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
-    # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.
-    install = 'uv python install "$UV_PYTHON"\n'
-    assert _recipe_body("gen-proto") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh'
-    assert (
-        _recipe_body("proto-check") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check'
-    )
+    # A bare `uv python find` can return the Python of .venv. It also finds only an installed Python, and a CI runner
+    # has none, so the recipes install the version of .python-version first and then ask for it by name.
+    install = "uv python install {{quote(python)}}\n"
+    find = 'PYTHON="$(uv python find {{quote(python)}})" scripts/gen_proto.sh'
+    assert _recipe_body("gen-proto") == install + find
+    assert _recipe_body("proto-check") == install + find + " --check"
     assert _recipe_body("wheel-check") == "scripts/wheel_check.sh"
 
 
