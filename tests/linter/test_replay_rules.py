@@ -108,6 +108,8 @@ def hits_of(kinds: tuple, parented: tuple, captured: bool = True) -> dict:
     hits, _ = run(ReplayRules(skip=skip), build(kinds, parented), {"pid": 1} if captured else {})
     out = {}
     for h in hits:
+        if h.rule == "OPS011":
+            continue  # the scope note carries no verdict; its own tests follow
         v = h.values
         if h.rule in ("OPS001", "OPS005"):
             out[h.rule] = (v["count"], v["total"])
@@ -168,7 +170,7 @@ def test_disabled_rule_emits_nothing(off) -> None:
     kinds = ("cpu_bad_io", "cpu_arity", "cpu_no_io", "cpu_bare", "gpu_idle")
     hits, _ = run(ReplayRules({off}, skip), build(kinds, (False,) * 5))
     want = set(spec(kinds, (False,) * 5, True)) - {off}
-    assert {h.rule for h in hits} == want
+    assert {h.rule for h in hits} - {"OPS011"} == want
 
 
 @pytest.mark.parametrize(
@@ -209,16 +211,16 @@ def unit(node_id: int, schema: str = SCHEMA, io: dict | None = OK_IO) -> object:
 
 def test_one_schema_among_many_unreplayable_operators_does_not_pass_as_a_warning() -> None:
     nodes = [unit(1)] + [node(i, name="aten::relu", is_cpu_op=True) for i in range(2, 12)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} == {"OPS005"}
+    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS005"}
     nodes = [unit(i) for i in range(1, 10)] + [node(10, name="aten::relu", is_cpu_op=True)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} == {"OPS001"}
+    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS001"}
 
 
 def test_most_replay_units_without_io_is_an_error_a_minority_a_warning() -> None:
     nodes = [unit(i, io=None) for i in range(1, 8)] + [unit(8), unit(9)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} == {"OPS010"}
+    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS010"}
     nodes = [unit(1, io=None)] + [unit(i) for i in range(2, 8)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} == {"OPS009"}
+    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS009"}
 
 
 def test_idle_compute_node_with_converter_empty_io_is_flagged() -> None:
@@ -237,3 +239,45 @@ def test_idle_wrapper_with_a_child_is_not_flagged() -> None:
     child.ctrl_deps.append(1)
     hits, _ = run(ReplayRules(), [wrapper, child], {"pid": 1})
     assert [(h.rule, h.ids) for h in hits if h.rule == "OPS004"] == [("OPS004", [2])]
+
+
+def scoped_leaf(node_id: int, scope: int | None, name: str = "data_load") -> object:
+    """Build a childless CPU node with no op_schema, in a record scope."""
+    extra = {} if scope is None else {"scope": scope}
+    return node(node_id, name=name, is_cpu_op=True, op_schema="", **extra)
+
+
+def test_user_scope_labels_never_make_replay_unsuitable() -> None:
+    # Five labels beside two schema units would give OPS005 without the scope check
+    labels = [scoped_leaf(i, 7, f"label_{i}") for i in range(3, 8)]
+    hits, _ = run(ReplayRules(), [unit(1), unit(2), *labels])
+    assert {h.rule for h in hits} - {"OPS011"} == set()
+
+
+def test_other_scopes_and_unscoped_leaves_still_count() -> None:
+    for scope in (0, 1, 8, 12, None):
+        leaves = [scoped_leaf(i, scope, f"op_{i}") for i in range(3, 8)]
+        hits, _ = run(ReplayRules(), [unit(1), unit(2), *leaves])
+        assert {h.rule for h in hits} - {"OPS011"} == {"OPS005"}, scope
+
+
+def test_leaf_scope_note_counts_every_scope() -> None:
+    scopes = [0, 0, 1, 7, 7, 7, 9, 12, None]
+    nodes = [unit(1)] + [scoped_leaf(i, s, f"n{i}") for i, s in enumerate(scopes, 2)]
+    hits, _ = run(ReplayRules(), nodes)
+    note = {h.values["scope"]: h.values["count"] for h in hits if h.rule == "OPS011"}
+    assert note == {
+        "0 (FUNCTION)": 2,
+        "1 (BACKWARD_FUNCTION)": 1,
+        "7 (USER_SCOPE)": 3,
+        "9 (STATIC_RUNTIME_MODEL)": 1,
+        "12 (unknown)": 1,
+        "none": 1,
+    }
+
+
+def test_leaf_scope_note_skips_nodes_inside_a_replay_unit() -> None:
+    inner = node(2, name="inner", is_cpu_op=True, op_schema="", scope=7)
+    inner.ctrl_deps.append(1)
+    hits, _ = run(ReplayRules(), [unit(1), inner])
+    assert not [h for h in hits if h.rule == "OPS011"]

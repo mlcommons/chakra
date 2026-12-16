@@ -195,13 +195,13 @@ class DagRules(RuleFamily):
     @rule(
         DAG006,
         name="dag-mixed-cycle",
-        severity=WARNING,
+        severity=ERROR,
         message="in or blocked by a cycle that needs both ctrl_deps and data_deps",
         description=(
             "Nodes form a loop only when ctrl_deps and data_deps count as one set of parent edges, such as "
             "node 1 with ctrl_deps [2] and node 2 with data_deps [1]. Neither field loops alone, so DAG005 "
-            "stays silent. A consumer that waits on both fields deadlocks, so a reviewer confirms how the "
-            "consumer orders the two fields. A loop inside one field reports under DAG005 only."
+            "stays silent. A consumer that waits on both fields deadlocks, so the trace is unusable for it. "
+            "A loop inside one field reports under DAG005 only."
         ),
     )
     def mixed_cycles(self, index: TraceIndex) -> list[Hit]:

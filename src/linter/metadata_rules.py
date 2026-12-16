@@ -225,9 +225,10 @@ class MetadataRules(RuleFamily):
         severity=WARNING,
         message="global metadata schema {value} is not supported by the converter",
         description=(
-            "The schema attribute of a PyTorch-derived trace names a PyTorch execution trace format that the "
-            "Chakra converter does not support. The converter rejects such a trace, so this one came from "
-            "another or a newer converter. Readers may misread its attributes."
+            "The schema attribute of a PyTorch-derived trace names a PyTorch execution trace format older than "
+            "the first one the Chakra converter supports, or one that does not parse. A schema newer than "
+            "the known ones passes, because the converter only warns about it. Readers may misread the "
+            "attributes of a trace flagged here."
         ),
     )
     def unsupported_schema(self, index: TraceIndex) -> list[Hit]:

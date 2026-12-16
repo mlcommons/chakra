@@ -37,6 +37,10 @@ def test_each_case_is_its_own_rule_with_a_flat_impact() -> None:
     assert impacts("TIM001") == {"simulator": "REVIEW", "analysis": "NOT SUITABLE"}
 
 
+def test_a_mixed_cycle_blocks_every_use_case() -> None:
+    assert impacts("DAG006") == {"replay": "NOT SUITABLE", "simulator": "NOT SUITABLE", "analysis": "NOT SUITABLE"}
+
+
 def test_a_suitable_rule_at_warning_gives_review() -> None:
     assert impacts("TIM004") == {"analysis": "REVIEW"}
     assert impacts("COM007") == {"replay": "REVIEW", "simulator": "REVIEW", "analysis": "REVIEW"}

@@ -17,7 +17,7 @@ from .exempt import exempt_matcher
 from .index_builder import TraceIndex
 from .io_fields import io_counts, no_io
 from .origin import TraceOrigin
-from .rule_config import ERROR, PASSED, WARNING, Rule
+from .rule_config import ERROR, INFO, PASSED, WARNING, Rule
 from .rule_family import Hit, RuleFamily, rule
 from .sampling import SampleMap, Samples
 
@@ -33,6 +33,29 @@ KERNEL_BASE = re.compile(r"^(?:void\s+)?(?:\(anonymous namespace\)::)?((?:[^<(#:
 
 # Longest family label shown; longer names truncate with an ellipsis
 FAMILY_LABEL_LIMIT = 48
+
+# PyTorch RecordScope; scope 7 marks a user label such as record_function
+USER_SCOPE = 7
+SCOPE_NAMES = {
+    0: "FUNCTION",
+    1: "BACKWARD_FUNCTION",
+    2: "TORCHSCRIPT_FUNCTION",
+    3: "KERNEL_FUNCTION_DTYPE",
+    4: "CUSTOM_CLASS",
+    5: "BUILD_FEATURE",
+    6: "LITE_INTERPRETER",
+    7: "USER_SCOPE",
+    8: "STATIC_RUNTIME_OP",
+    9: "STATIC_RUNTIME_MODEL",
+}
+
+
+def scope_label(scope: int | None) -> str:
+    """Name a scope for a message; a trace without scope reads as "none"."""
+    if scope is None:
+        return "none"
+    return f"{scope} ({SCOPE_NAMES.get(scope, 'unknown')})"
+
 
 # Share of replay units above which a defect leaves replay with too little to run
 UNREPLAYABLE_RATIO = 0.5
@@ -198,13 +221,15 @@ class ReplayRules(RuleFamily):
     OPS005 = "OPS005"  # every CPU operator lacks op_schema
     OPS006 = "OPS006"  # no replayable CPU operators, synthetic trace
     OPS010 = "OPS010"  # most replay units record no I/O
+    OPS011 = "OPS011"  # childless CPU nodes without op_schema, by scope
 
     prefix = "OPS"
-    attr_kinds = {"op_schema": "string_val", "is_cpu_op": "bool_val"}
-    stored_attrs = frozenset(("op_schema", "is_cpu_op"))
+    attr_kinds = {"op_schema": "string_val", "is_cpu_op": "bool_val", "scope": "int64_val"}
+    stored_attrs = frozenset(("op_schema", "is_cpu_op", "scope"))
     placeholders = {
         "family": "Operator or kernel family name, derived from the node name and truncated for display.",
         "schema": "Number of compute nodes that carry an op_schema.",
+        "scope": "PyTorch record scope of the nodes, with its name; none when the trace has no scope.",
     }
 
     @classmethod
@@ -220,9 +245,12 @@ class ReplayRules(RuleFamily):
         self.cpu_ids: list[int] = []  # CPU compute nodes, in file order
         self.cpu_parents: set[int] = set()  # CPU nodes that parent a CPU node
         self.no_schema: dict[int, str] = {}  # CPU nodes lacking op_schema, by name
+        self.scopes: dict[int, int | None] = {}  # record scope of those nodes
         self.schema_ids: set[int] = set()  # CPU nodes with an op_schema
         self.cpu_io: dict[int, str] = {}  # CPU nodes breaking an I/O rule
         self.kernels = FamilyTally()  # GPU kernels lacking op_schema
+        self.leaf_scopes: Counter = Counter()  # schema-less leaves outside a unit, by scope
+        self.leaf_scope_ids = SampleMap()  # sample node IDs per scope
         self.gpu_comp = 0  # compute nodes flagged as not CPU
         self.idle: set[int] = set()  # compute nodes with neither I/O nor duration
         self.parents: set[int] = set()  # nodes that parent a node
@@ -255,6 +283,7 @@ class ReplayRules(RuleFamily):
                 self.schema_ids.add(node_id)
             else:
                 self.no_schema[node_id] = index.name[node_id]
+                self.scopes[node_id] = index.value("scope", node_id, None)
             broken = check_io(node, schema)
             if broken:
                 self.cpu_io[node_id] = broken
@@ -285,8 +314,11 @@ class ReplayRules(RuleFamily):
                     self.io_ids.add(self.cpu_io[op_id], op_id)
             elif op_id not in self.cpu_parents:
                 # No schema and no children: replay finds nothing to call here
-                name = self.no_schema[op_id]
-                if not self._skip(name):
+                name, scope = self.no_schema[op_id], self.scopes[op_id]
+                self.leaf_scopes[scope] += 1
+                self.leaf_scope_ids.add(scope, op_id)
+                # A user label such as record_function does no work to call
+                if scope != USER_SCOPE and not self._skip(name):
                     self.replayable += 1
                     self.missing_ops += 1
                     self.op_families.add(name, op_id)
@@ -318,6 +350,26 @@ class ReplayRules(RuleFamily):
             for family, count, first in self.kernels.entries()
         ]
 
+    @rule(
+        OPS011,
+        name="op-schema-leaf-scopes",
+        severity=INFO,
+        message="{count} childless CPU nodes without op_schema have scope {scope}",
+        description=(
+            "Informational note that changes no impact. It counts the childless CPU nodes that have no "
+            "op_schema and sit outside any replay unit, per PyTorch record scope (FUNCTION, "
+            "BACKWARD_FUNCTION, USER_SCOPE and the rest; none for a trace without scope). Nodes of scope 7 "
+            "(USER_SCOPE, a label from record_function) need no schema and never count toward OPS001 or "
+            "OPS005. Other scopes count unless the name matches an exempt pattern of OPS001."
+        ),
+    )
+    def leaf_scope_note(self, index: TraceIndex) -> list[Hit]:
+        """Note the schema-less CPU leaves per record scope."""
+        return [
+            Hit(self.OPS011, self.leaf_scope_ids.get(scope, []), {"count": count, "scope": scope_label(scope)})
+            for scope, count in sorted(self.leaf_scopes.items(), key=lambda e: (e[0] is None, e[0]))
+        ]
+
     def schema_hits(self, rule_id: str) -> list[Hit]:
         """Report CPU leaves without op_schema, one hit per operator family."""
         return [
@@ -334,8 +386,8 @@ class ReplayRules(RuleFamily):
             "A minority of the CPU operators have no op_schema (the PyTorch operator signature that replay calls), "
             "while most do. A replay unit is the outermost CPU node with an op_schema, run with its whole "
             "subtree. A node without an op_schema that has children acts as a wrapper, and replay moves to "
-            "its children. A childless node without an op_schema, outside any replay unit and not matching an "
-            "exempt pattern, has nothing to call. The report holds one finding per operator family, the name "
+            "its children. A childless node without an op_schema, outside any replay unit, not of scope 7 "
+            "(a user label from record_function) and not matching an exempt pattern, has nothing to call. The report holds one finding per operator family, the name "
             "group derived from the node name (namespace, else leading words), so new operators appear "
             "without a rule change. OPS005 covers a trace where most replay units lack an op_schema."
         ),

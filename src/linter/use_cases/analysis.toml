@@ -33,7 +33,7 @@ rules = [
     "DAG003", # error: dag-self-dep
     "DAG004", # error: dag-duplicate-dep
     "DAG005", # error: dag-cycle
-    "DAG006", # warning: dag-mixed-cycle
+    "DAG006", # error: dag-mixed-cycle
     "KIN001", # warning: kineto-no-stream
     "TIM001", # warning: timing-absent
 ]
