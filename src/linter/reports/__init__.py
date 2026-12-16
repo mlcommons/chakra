@@ -30,8 +30,8 @@ Renderer = Callable[..., str]
 # CLI output formats a --cli-output file accepts
 CLI_FORMATS: dict[str, Renderer] = {
     "text": lambda results, rules, gate="": render_stylish(results, False, gate),
-    "json": lambda results, rules: render_json(results),
-    "sarif": render_sarif,
+    "json": lambda results, rules, gate="": render_json(results),
+    "sarif": lambda results, rules, gate="": render_sarif(results, rules),
 }
 
 # Report formats a --report-output file accepts

@@ -25,7 +25,7 @@ PLAIN_STATUSES = {READY}
 
 def cell(text: str) -> str:
     """Escape text for a markdown table cell; trace text must not become HTML."""
-    return html.escape(text, quote=False).replace("|", "\\|").replace("\n", "<br>")
+    return html.escape(text, quote=False).replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>")
 
 
 def status_cell(status: str) -> str:
@@ -47,13 +47,14 @@ def safe_name(trace: Path) -> str:
     return re.sub(r"[`<>\[\]|\x00-\x1f\x7f]", "?", trace.name)
 
 
-def trace_anchors(results: list[tuple[Path, TraceResult]]) -> list[str]:
-    """Return the heading anchor of each trace section, in order."""
+def trace_anchors(results: list[tuple[Path, TraceResult]], as_html: bool = False) -> list[str]:
+    """Return the heading anchor of each trace section, in order; Python-Markdown repeats with `_`, GitHub with `-`."""
+    joiner = "_" if as_html else "-"
     seen: Counter = Counter()
     anchors = []
     for trace, _ in results:
         slug = re.sub(r"[^\w\- ]", "", trace.name.lower()).replace(" ", "-")
-        anchors.append(f"{slug}-{seen[slug]}" if seen[slug] else slug)
+        anchors.append(f"{slug}{joiner}{seen[slug]}" if seen[slug] else slug)
         seen[slug] += 1
     return anchors
 
@@ -63,10 +64,10 @@ def use_cases_of(results: list[tuple[Path, TraceResult]]) -> dict[str, UseCase]:
     return results[0][1].use_cases if results else shipped_use_cases()
 
 
-def summary_lines(results: list[tuple[Path, TraceResult]]) -> list[str]:
+def summary_lines(results: list[tuple[Path, TraceResult]], as_html: bool = False) -> list[str]:
     """Render one overview row per trace with an impact per use case."""
     body = []
-    for (trace, result), anchor in zip(results, trace_anchors(results), strict=False):
+    for (trace, result), anchor in zip(results, trace_anchors(results, as_html), strict=False):
         impacts = [result.status(c)[0] for c in result.use_cases]
         body.append(
             [
@@ -168,7 +169,7 @@ def render_report(
         f"- **Disabled rules:** {skipped}",
         "",
         *OVERVIEW,
-        *summary_lines(results),
+        *summary_lines(results, as_html),
         "## Traces",
         "",
     ]

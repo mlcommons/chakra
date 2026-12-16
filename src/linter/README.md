@@ -38,6 +38,7 @@
 chakra_linter traces/ --use-case replay --report-output report.md
 ```
 
+- From a source checkout, `just linter traces/ --use-case replay` runs the same command through `uv`.
 - The command grades every `.et` file directly under `traces/` and writes a Markdown report.
 - `.et` files in subfolders are never skipped silently: the run stops with exit `2` unless `--recursive` is given, which grades them too.
 - `--use-case` names the consumer of the trace, such as `replay`, `simulator`, `analysis`, or the path of a use case `.toml` file.
@@ -328,6 +329,6 @@ chakra_linter traces/ --use-case replay --report-output report.md
 
 ### Check your work
 
-- `just test tests/linter` fails on a duplicate ID or name, a gap in the numbering, an undeclared placeholder, a `defect` whose examples misbehave, an `error` or `warning` rule that no use case lists, and a shard merge that differs from a one-pass scan.
+- `just test-linter` (or `just test tests/linter`) fails on a duplicate ID or name, a gap in the numbering, an undeclared placeholder, a `defect` whose examples misbehave, an `error` or `warning` rule that no use case lists, and a shard merge that differs from a one-pass scan.
 - `chakra_linter --list-rules` and `chakra_linter --list-use-cases` show the new rule and the use cases that list it.
 - Run the linter on a trace that shows the defect and confirm the finding and the verdict.

@@ -5,7 +5,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 """
 
 from ..grading import NOT_SUITABLE, READY, REVIEW, Finding, TraceResult
-from ..rule_config import ERROR, INFO, WARNING
+from ..rule_config import ERROR, INFO, PASSED, WARNING
 
 
 def paint(text: str, code: str, color: bool) -> str:
@@ -35,7 +35,7 @@ PASS_LABEL = "pass"
 
 
 # ANSI style per finding severity
-FINDING_STYLE = {ERROR: "31", WARNING: "33", INFO: "36"}
+FINDING_STYLE = {ERROR: "31", WARNING: "33", INFO: "36", PASSED: "2"}
 
 
 # Fixed column widths keep every trace aligned while output streams

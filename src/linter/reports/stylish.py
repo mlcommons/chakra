@@ -7,7 +7,7 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 from collections import Counter
 from pathlib import Path
 
-from ..grading import TraceResult
+from ..grading import NOT_SUITABLE, TraceResult
 from ..messages import placeholder_text
 from ..rule_config import ERROR, WARNING
 from .common import (
@@ -59,10 +59,14 @@ def stylish_block(
     return [*lines, *suitability_lines(result, color, gate), ""]
 
 
-def stylish_summary(results: list[tuple[Path, TraceResult]], color: bool) -> str:
-    """Total the problems, errors, and warnings across all traces."""
+def stylish_summary(results: list[tuple[Path, TraceResult]], color: bool, gate: str = "") -> str:
+    """Total the problems, errors, and warnings across all traces; a failed gate never reads as clean."""
     counts = Counter(f.severity for _, r in results for f in trace_findings(r))
     total, traces = counts[ERROR] + counts[WARNING], plural(len(results), "trace")
+    failed = sum(r.status(gate)[0] == NOT_SUITABLE for _, r in results) if gate else 0
+    if not total and failed:
+        # A use case can fail a trace on a rule that it grades above the global severity
+        return paint(f"\u2716 {plural(failed, 'trace')} not suitable for {gate} (see the use case rows)", "1;31", color)
     if not total:
         return paint(f"No problems in {traces}", "32", color)
     summary = (
@@ -79,4 +83,4 @@ def render_stylish(
 ) -> str:
     """Render findings grouped by trace, in ESLint's stylish format."""
     lines = [line for t, r in results for line in stylish_block(t, r, color, gate)]
-    return "\n".join([*lines, stylish_summary(results, color)])
+    return "\n".join([*lines, stylish_summary(results, color, gate)])

@@ -167,7 +167,8 @@ def grade(
     graded = Graded()
     for hit in sorted(hits, key=lambda h: position.get(h.rule, len(position))):
         finding = Finding.of(hit, say(hit))
-        if hit.severity != PASSED:
+        # A re-graded rule shows even at pass, as it may fail the gate
+        if hit.severity != PASSED or hit.rule in regraded:
             graded.findings.append(finding)
         if not lowers_impact(hit.severity):
             # Info and pass lower no use case impact; they only inform

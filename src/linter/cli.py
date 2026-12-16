@@ -31,11 +31,16 @@ from .rule_config import Rule, RuleConfigError, apply_overrides, severity_pinned
 LOG_LEVELS = ("debug", "info", "warning", "error", "critical")
 
 
+def _raise(error: OSError) -> None:
+    """Stop a folder walk at an unreadable folder, which would hide its traces."""
+    raise error
+
+
 def traces_in(folder: Path, recursive: bool) -> list[Path]:
     """List the .et files of a folder, following symlinked folders."""
     found: list[Path] = []
     seen: set[str] = set()
-    for root, dirs, files in os.walk(folder, followlinks=True):
+    for root, dirs, files in os.walk(folder, followlinks=True, onerror=_raise):
         # A symlink loop must end; each real folder is read once
         real = os.path.realpath(root)
         if real in seen:
@@ -54,7 +59,9 @@ def collect_traces(paths: list[Path], recursive: bool = False) -> list[Path]:
     traces: list[Path] = []
     for path in paths:
         traces.extend(traces_in(path, recursive) if path.is_dir() else [path])
-    return traces
+    # A trace named twice, or reached by two paths, is graded once
+    unique = {os.path.realpath(p): p for p in reversed(traces)}
+    return [p for p in traces if unique[os.path.realpath(p)] is p]
 
 
 def nested_traces(paths: list[Path]) -> list[Path]:
@@ -69,9 +76,13 @@ def nested_traces(paths: list[Path]) -> list[Path]:
 
 def find_traces(args: argparse.Namespace) -> list[Path] | None:
     """Return the traces to grade; None, after an error message, when none can be vouched for."""
-    traces = collect_traces(args.paths, args.recursive)
-    # A trace in a subfolder must not go ungraded without a word
-    skipped = [] if args.recursive else nested_traces(args.paths)
+    try:
+        traces = collect_traces(args.paths, args.recursive)
+        # A trace in a subfolder must not go ungraded without a word
+        skipped = [] if args.recursive else nested_traces(args.paths)
+    except OSError as exc:
+        print(f"error: cannot read {exc.filename or 'a folder'}: {exc.strerror or exc}", file=sys.stderr)
+        return None
     if skipped:
         print(
             f"error: {len(skipped)} .et trace(s) in subfolders would go ungraded, such as {skipped[0]}; "
@@ -246,6 +257,8 @@ def unusable_run(args: argparse.Namespace) -> str:
     for path in args.paths:
         if not path.exists():
             return f"input path does not exist: {path}"
+    if str(args.cli_output) == "-":
+        return "--cli-output needs a file name; only --report-output accepts - for stdout"
     for output in (args.cli_output, args.report_output):
         if output and str(output) != "-" and not output.resolve().parent.is_dir():
             return f"output folder does not exist: {output.parent}"
@@ -262,7 +275,7 @@ def write_outputs(
     """Write the CLI file and the report; return False when a write fails."""
     try:
         if args.cli_output:
-            args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules, gate=gate) + "\n", encoding="utf-8")
+            args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules, gate) + "\n", encoding="utf-8")
         if args.report_output:
             report = REPORT_FORMATS[args.report_format](results, rules)
             if show_cli:
@@ -328,7 +341,7 @@ def run(argv: list[str] | None = None) -> int:
     if not write_outputs(args, results, rules, show_cli, gate):
         return 2
     if show_cli:
-        print(stylish_summary(results, color))
+        print(stylish_summary(results, color, gate))
     # The gate: only a NOT SUITABLE verdict for the chosen use case fails
     return gate_exit_code([r for _, r in results], gate)
 

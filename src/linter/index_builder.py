@@ -23,8 +23,8 @@ from .origin import GENERATED_HEADER_ATTRS, TraceOrigin, infer_origin
 from .rule_config import Rule
 from .rule_family import RuleFamily
 
-# Failures that a damaged trace causes; any other error is a linter bug
-DECODE_ERRORS = (DecodeError, EOFError, ValueError, OSError, ZlibError)
+# Failures that a damaged trace causes (a huge length prefix too); any other error is a linter bug
+DECODE_ERRORS = (DecodeError, EOFError, ValueError, OSError, ZlibError, MemoryError, OverflowError)
 
 if TYPE_CHECKING:
     from .parallel import ShardResult
@@ -357,6 +357,8 @@ class IndexBuilder:
         metadata = GlobalMetadata()
         # A generated trace writes an empty header as a zero length prefix
         size = read_prefix(handle)
+        if size is None:
+            raise EOFError("trace is empty; it has no metadata header")
         if size:
             buf = handle.read(size)
             if len(buf) < size:
