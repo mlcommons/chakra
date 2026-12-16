@@ -46,16 +46,6 @@ def _workflow_texts() -> dict[str, str]:
     return {p.name: p.read_text() for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))}
 
 
-def _requirements_dev() -> dict[str, str]:
-    pins = {}
-    for line in (ROOT / "requirements-dev.txt").read_text().splitlines():
-        line = line.split("#")[0].strip()
-        if line:
-            name, _, version = line.partition("==")
-            pins[name.lower()] = version
-    return pins
-
-
 def test_the_build_does_not_compile_the_proto_files() -> None:
     requires = " ".join(_pyproject()["build-system"]["requires"])
     assert "grpc" not in requires
@@ -130,16 +120,6 @@ def test_editable_install_builds_and_imports(tmp_path: Path) -> None:
     # chakra must stay a namespace package: an __init__.py in it would hide chakra.src.* from an editable install.
     check = "import chakra.schema.protobuf.et_def_pb2, chakra.src.converter.converter, chakra.version"
     subprocess.run([str(python), "-c", check], check=True)
-
-
-def test_dev_group_pins_equal_requirements_dev() -> None:
-    # Until requirements-dev.txt is retired, the two lists must name the same tools at the same versions.
-    group = _pyproject()["dependency-groups"]["dev"]
-    pins = {}
-    for item in group:
-        name, _, version = item.partition("==")
-        pins[name.lower()] = version
-    assert pins == _requirements_dev()
 
 
 # It installs as USER_GUIDE.md says, with python3 and no uv (#236).

@@ -72,6 +72,11 @@ wheel-check:
 lock-check:
     uv lock --check
 
+# requirements-dev.txt is deprecated. It holds the dev group of uv.lock for people who still install with pip.
+# Write requirements-dev.txt from uv.lock (run it after `uv lock`)
+requirements-dev:
+    { printf '%s\n' "# DEPRECATED: use \`just setup\` (uv) instead. This file will be deleted in the next release." "# Generated from uv.lock by \`just requirements-dev\`. Do not edit it by hand."; uv export --frozen --only-group dev --no-emit-project --no-hashes --no-annotate --no-header --quiet; } > requirements-dev.txt
+
 # The full check. Run it before you open a pull request.
 gate: lock-check lint lint-scripts types test test-slow proto-check proto-smoke wheel-check
 
