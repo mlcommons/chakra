@@ -14,15 +14,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# These tests read files that other branches also change: requirements-dev.txt and the workflows.
-# `just test` sets CHAKRA_TOOLING_TESTS=1, so they run locally and in CI (python_tests.yml calls `just test`).
-# A plain `python -m pytest` skips them.
-COUPLED = pytest.mark.skipif(
-    os.environ.get("CHAKRA_TOOLING_TESTS") != "1",
-    reason="set CHAKRA_TOOLING_TESTS=1 (just test does) to check files that other branches change",
-)
-
-
 def _pyproject() -> dict:
     return tomllib.loads((ROOT / "pyproject.toml").read_text())
 
@@ -141,7 +132,6 @@ def test_editable_install_builds_and_imports(tmp_path: Path) -> None:
     subprocess.run([str(python), "-c", check], check=True)
 
 
-@COUPLED
 def test_dev_group_pins_equal_requirements_dev() -> None:
     # Until requirements-dev.txt is retired, the two lists must name the same tools at the same versions.
     group = _pyproject()["dependency-groups"]["dev"]
@@ -156,7 +146,6 @@ def test_dev_group_pins_equal_requirements_dev() -> None:
 SETUP_PYTHON_WORKFLOWS = {"install_timing.yml"}
 
 
-@COUPLED
 def test_python_version_file_matches_ci_and_requires_python() -> None:
     # uv and `just` take Python from .python-version, in CI too. A workflow must not pick another one, except the
     # clean-install matrix. UV_PYTHON would override the file.
@@ -290,7 +279,6 @@ REQUIRED_CHECK_WORKFLOWS = set(JUST_WORKFLOWS) - {"dev_gate.yml"}  # their jobs 
 UNPINNED_WORKFLOWS = {"cla.yml"}
 
 
-@COUPLED
 def test_ci_calls_the_just_recipes_and_keeps_the_job_names() -> None:
     recipes = set(_recipes())
     texts = _workflow_texts()
@@ -309,7 +297,6 @@ def test_ci_calls_the_just_recipes_and_keeps_the_job_names() -> None:
         assert called == expected, f"{name} calls {called}, expected {expected}"
 
 
-@COUPLED
 def test_ci_installs_the_same_just_version_everywhere() -> None:
     versions = {
         v for text in _workflow_texts().values() for v in re.findall(r"uv tool install rust-just==([0-9.]+)", text)
@@ -317,7 +304,6 @@ def test_ci_installs_the_same_just_version_everywhere() -> None:
     assert len(versions) == 1, versions
 
 
-@COUPLED
 def test_actions_are_pinned_by_commit() -> None:
     # A tag can move. A commit cannot. The comment keeps the version readable, and Dependabot updates both.
     for name, text in _workflow_texts().items():
@@ -327,7 +313,6 @@ def test_actions_are_pinned_by_commit() -> None:
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}\s+# v\d+(\.\d+)*", line), f"{name}: {line}"
 
 
-@COUPLED
 def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
     for name, text in _workflow_texts().items():
         if name in UNPINNED_WORKFLOWS:
@@ -336,7 +321,6 @@ def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
         assert re.search(r"^concurrency:", text, re.MULTILINE), f"{name} has no concurrency block"
 
 
-@COUPLED
 def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
     # A run on main is the evidence that main passes (#241). A second merge must not cancel the run of the first one.
     for name in sorted(REQUIRED_CHECK_WORKFLOWS):
@@ -361,7 +345,6 @@ def _job(workflow: str, job: str) -> str:
     return match.group(1)
 
 
-@COUPLED
 def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
     # The gate waits for every required check. A workflow missing here could be the last to end and start nothing.
     texts = _workflow_texts()
@@ -384,7 +367,6 @@ def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
         assert condition in guard, f"the build job does not check {condition}"
 
 
-@COUPLED
 def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_checks() -> None:
     build = _job("release.yml", "build")
     assert 'PUSH: "false"' in build
@@ -394,7 +376,6 @@ def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_ch
     assert "persist-credentials: false" in build
 
 
-@COUPLED
 def test_release_publishes_with_trusted_publishing_only() -> None:
     # PyPI trusts release.yml in the environment pypi. Only the publish job can ask for a token, and no token is stored.
     text = _workflow_texts()["release.yml"]
@@ -406,7 +387,6 @@ def test_release_publishes_with_trusted_publishing_only() -> None:
     assert "secrets." not in text and "password" not in text
 
 
-@COUPLED
 def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> None:
     # MANIFEST.in takes paths out of what git tracks, and the rest is the package. A merge that changes only paths
     # outside it publishes nothing, so a new top-level path must be added to one of the two lists.
@@ -424,7 +404,6 @@ def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> N
     assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
 
 
-@COUPLED
 def test_uv_workflows_refuse_a_stale_lock() -> None:
     for name in JUST_WORKFLOWS:
         assert re.search(r'^\s*UV_LOCKED:\s*"1"', _workflow_texts()[name], re.MULTILINE), name
@@ -579,7 +558,6 @@ def test_new_docs_use_short_sentences() -> None:
             assert len(sentence.split()) <= 25, f"{name}: sentence has {len(sentence.split())} words: {sentence}"
 
 
-@COUPLED
 def test_contributing_points_to_the_developer_guide() -> None:
     assert "(doc/DEVELOPMENT.md)" in (ROOT / "CONTRIBUTING.md").read_text()
 
@@ -597,10 +575,6 @@ def test_user_guide_shows_the_uv_install() -> None:
     user_guide = _section((ROOT / "USER_GUIDE.md").read_text(), "### Alternative: install with uv")
     for command in ("uv venv", "uv pip install mlc-chakra"):
         assert command in user_guide
-
-
-def test_test_recipe_enables_the_tooling_tests() -> None:
-    assert "CHAKRA_TOOLING_TESTS=1" in _recipe_body("test")
 
 
 def test_developer_guide_lists_every_recipe() -> None:

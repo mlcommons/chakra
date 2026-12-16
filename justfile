@@ -34,7 +34,7 @@ types:
 # Unit tests, with `python -m pytest` as CI does. Add pytest options after the name, for example `just test -k trace_link`
 [positional-arguments]
 test *args:
-    CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests "$@"
+    uv run python -m pytest -vv tests "$@"
 
 # The slow tests build the package and run gen_proto. They need a network.
 test-slow:
