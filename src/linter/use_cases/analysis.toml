@@ -64,14 +64,14 @@ rules = [
     "STO002", # error: sto-payload-mismatch
     "STO003", # error: sto-unknown-level
     "STO004", # error: sto-detail-mismatch
-    "STO005", # error: sto-unknown-op
+    "STO005", # warning: sto-unknown-op
     "STO006", # warning: sto-open-no-path
     "STO007", # warning: sto-zero-size
     "STO008", # warning: sto-block-no-device
     "STO009", # warning: sto-block-zero-sectors
     "STO010", # error: sto-block-unknown-event
     "STO011", # warning: sto-page-zero-pages
-    "STO012", # error: sto-data-op-undefined
+    "STO012", # warning: sto-data-op-undefined
     "ATT001", # warning: attr-missing-converter
     "ATT002", # warning: attr-unexpected-type
     "ATT003", # warning: attr-invalid-id

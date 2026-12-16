@@ -37,8 +37,8 @@ rules = [
     "STO002", # error: sto-payload-mismatch
     "STO003", # error: sto-unknown-level
     "STO004", # error: sto-detail-mismatch
-    "STO005", # error: sto-unknown-op
-    "STO012", # error: sto-data-op-undefined
+    "STO005", # warning: sto-unknown-op
+    "STO012", # warning: sto-data-op-undefined
     "OPS003", # error: op-schema-no-cpu
     "OPS005", # error: op-schema-most-missing
     "OPS006", # warning: op-schema-no-cpu-synthetic

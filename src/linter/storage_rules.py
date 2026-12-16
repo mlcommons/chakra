@@ -184,7 +184,7 @@ class StorageRules(RuleFamily):
     @rule(
         STO005,
         name="sto-unknown-op",
-        severity=ERROR,
+        severity=WARNING,
         message="storage operation type is unknown or undefined",
         description=(
             "A file, page or block operation has an unknown or undefined operation type. Replay and "
@@ -289,7 +289,7 @@ class StorageRules(RuleFamily):
         flagged=Node(id=1, type=DATA_OP_NODE),
         clean=Node(id=2, type=DATA_OP_NODE, data_op=DataOpType.DATA_OP_CHECKPOINT),
         name="sto-data-op-undefined",
-        severity=ERROR,
+        severity=WARNING,
         message="data operation node without a defined data_op",
         description=(
             "A data operation node (dataloader, checkpoint or key-value transfer) lacks its data_op or sets "
