@@ -72,14 +72,15 @@ def test_odd_io_text_is_malformed_not_a_crash(text) -> None:
     assert parse_io(text) is None
 
 
-def test_a_use_case_may_raise_a_rule_whose_global_severity_is_pass(tmp_path) -> None:
+def test_a_rules_table_severity_wins_over_the_use_case_regrade_as_set_does(tmp_path) -> None:
     dup = node(2)
     dup.data_deps.extend([1, 1])
     path = write_trace(tmp_path / "t.et", [node(1), dup])
     case = Path(probe(tmp_path, "['DAG004']", 'DAG004 = "error"'))
-    # The file lowers the global severity; its own re-grade still gates
-    case.write_text(case.read_text(encoding="utf-8") + '[rules.DAG004]\nseverity = "pass"\n', encoding="utf-8")
     assert cli.main([str(path), "--use-case", str(case), "--cli-color", "never"]) == 1
+    # The table pins the severity as `--set` does, so the re-grade no longer gates
+    case.write_text(case.read_text(encoding="utf-8") + '[rules.DAG004]\nseverity = "info"\n', encoding="utf-8")
+    assert cli.main([str(path), "--use-case", str(case), "--cli-color", "never"]) == 0
 
 
 def test_a_set_severity_wins_over_the_use_case_regrade(tmp_path) -> None:

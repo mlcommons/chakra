@@ -164,12 +164,14 @@ def load_use_cases(paths: Sequence[Path], rules: Mapping[str, Rule]) -> dict[str
 
 def resolve_use_case(reference: str) -> Path:
     """Return the file of a shipped use case name, or the file the path names."""
-    shipped = USE_CASES_DIR / f"{reference}.toml"
-    if shipped.is_file():
-        return shipped
+    # The name must match a shipped stem exactly, as a case-insensitive disk
+    # would open replay.toml for Replay; a path never names a shipped file
+    shipped = {p.stem: p for p in USE_CASES_DIR.glob("*.toml")}
+    if reference in shipped:
+        return shipped[reference]
     if Path(reference).is_file():
         return Path(reference)
-    names = ", ".join(sorted(p.stem for p in USE_CASES_DIR.glob("*.toml")))
+    names = ", ".join(sorted(shipped))
     raise RuleConfigError(f"unknown use case {reference!r}; shipped: {names}; or give the path of a .toml file")
 
 

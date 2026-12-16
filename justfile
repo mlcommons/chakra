@@ -27,6 +27,8 @@ new-rule *args:
     uv run python -m chakra.src.linter.new_rule "$@"
 
 # Grade traces from a source checkout, for example `just linter traces/ --use-case replay`
+# no-cd keeps relative trace paths relative to the caller's folder
+[no-cd]
 [positional-arguments]
 linter *args:
     uv run chakra_linter "$@"

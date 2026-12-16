@@ -69,3 +69,14 @@ def block_rows(result: TraceResult) -> list[tuple[str, str, str]]:
         text = suitability_text(impact, use_case.name, result.causes(use_case.key))
         rows.append((use_case.id, IMPACT_SEVERITY[impact][0], text))
     return rows
+
+
+def verdict_findings(result: TraceResult) -> list[Finding]:
+    """List a finding for each use case that is not READY, with its causes."""
+    findings = []
+    for use_case in result.use_cases.values():
+        impact = result.status(use_case.key)[0]
+        if impact != READY:
+            text = suitability_text(impact, use_case.name, result.causes(use_case.key))
+            findings.append(Finding(use_case.id, IMPACT_SEVERITY[impact][0], text))
+    return findings

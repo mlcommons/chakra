@@ -7,7 +7,6 @@ Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
 from collections.abc import Iterable
 
 from chakra.schema.protobuf.et_def_pb2 import Node, NodeType
-from chakra.src.host_trace.errors import HostTraceError
 from chakra.src.host_trace.versions import MIN_SUPPORTED, parse_schema
 
 from .environment import chakra_version
@@ -77,7 +76,7 @@ class MetadataRules(RuleFamily):
         """Accept the schemas that the converter reads: parsable and not older than the first supported format."""
         try:
             return parse_schema(value).format >= MIN_SUPPORTED
-        except HostTraceError:
+        except ValueError:  # HostTraceError, or an int() that a hostile schema overflows
             return False
 
     # Global metadata attributes the PyTorch converter writes, by rule

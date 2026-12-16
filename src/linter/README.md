@@ -69,7 +69,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 | `--log-level LEVEL` | Verbosity of messages on stderr. |
 
 - Memory grows with the node count: about 1.8 KB per node, so a trace of 10 million nodes needs about 18 GB. With `--jobs`, the parent process peaks about 40% higher.
-- `--set <selector>.severity=<level>` wins over the use case file, including its `[severity]` re-grades: a finding that prints as `info` never fails the gate.
+- `--set <selector>.severity=<level>` and a `[rules.<selector>]` table with `severity` win over the `[severity]` re-grades of the use case file: a finding that prints as `info` never fails the gate.
 
 ## Limits: What the linter cannot see
 
@@ -290,7 +290,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 - The ID is `SUI` plus three digits. The ID and the name must be unique.
 - The key is the file name without `.toml`. A file may also hold `[rules.<selector>]` settings for runs of that use case.
 - A rule that the use case does not list is ignored by it.
-- A file given by path joins the shipped use cases for that run and replaces a shipped one of the same key.
+- A file given by path joins the shipped use cases for that run. Its key, ID and name must differ from every shipped one; the run exits 2 otherwise.
 - Tests: [test_linter_config.py](../../tests/linter/test_linter_config.py).
 
 ### 6. Change how a use case reads a rule

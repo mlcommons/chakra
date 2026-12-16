@@ -19,6 +19,7 @@ It also requires a duration or an I/O size for each compute node, so that the si
 It does not need an `op_schema` or a device link.
 It reads the attribute types (rule ATT002), because a mistyped `stream`, `comm_type` or `comm_size` reads as a default value and skews the cost.
 Synthetic traces skip the timing and Kineto checks, so they favor the simulator.
+A synthetic trace whose every duration is zero (rule TIM003) needs review, as no node then carries a modeled cost.
 The verdict is the worst simulator verdict among the rules that fired; the report lists which rules caused it.
 '''
 
@@ -57,6 +58,7 @@ rules = [
     "KIN002", # warning: kineto-orphan
     "KIN003", # warning: kineto-multi-parent
     "TIM001", # warning: timing-absent
+    "TIM003", # warning: synthetic-timing-unknown
     "COM004", # warning: comm-missing-pg-name
     "STO006", # warning: sto-open-no-path
     "STO007", # warning: sto-zero-size

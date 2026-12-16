@@ -1,5 +1,7 @@
 """`--set` and the config file change rule fields for one run."""
 
+from dataclasses import replace
+
 import pytest
 from chakra.src.linter import cli, grading, linter
 from chakra.src.linter.catalog import shipped_rules
@@ -151,3 +153,33 @@ def test_severity_override_reaches_the_grade(tmp_path) -> None:
     assert rule not in {g.rule for g in muted.gaps}
     assert rule in {n.rule for n in muted.notes}
     assert shipped.status("replay")[0] != grading.READY
+
+
+# One setting per field, each valid for the rules it names
+EQUIVALENT_SETTINGS = [
+    ("DAG004", "severity", "info"),
+    ("DAG004", "severity", "pass"),
+    ("DAG004", "enabled", "false"),
+    ("DAG004", "message", "twice"),
+    ("OPS001", "exempt", "a*,b*"),
+    ("DAG", "severity", "warning"),
+    ("dag-cycle", "severity", "info"),
+]
+
+
+@pytest.mark.parametrize(("selector", "field", "value"), EQUIVALENT_SETTINGS)
+def test_a_rules_table_acts_exactly_as_set_does(tmp_path, selector, field, value) -> None:
+    """The use case file documents `[rules.*]` as `--set`; the whole configuration must match."""
+    body = HEAD + '[suitable]\nrules = ["DAG004"]\n[severity]\nDAG004 = "error"\n'
+    plain = tmp_path / "plain.toml"
+    plain.write_text(body, encoding="utf-8")
+    table = tmp_path / "table.toml"
+    table.write_text(f'{body}[rules."{selector}"]\n{field} = "{value}"\n', encoding="utf-8")
+    via_set = cli.load_configuration(str(plain), [f"{selector}.{field}={value}"])
+    via_table = cli.load_configuration(str(table), [])
+    # The key is the file name; every other part of the configuration must match
+    rules_a, cases_a, _ = via_set
+    rules_b, cases_b, _ = via_table
+    assert rules_a == rules_b
+    assert cases_a["plain"] == replace(cases_b["table"], key="plain")
+    assert {k: v for k, v in cases_a.items() if k != "plain"} == {k: v for k, v in cases_b.items() if k != "table"}

@@ -8,6 +8,7 @@ import html
 from pathlib import Path
 
 from ..grading import TraceResult
+from ..messages import path_text
 from ..rule_config import ERROR, WARNING
 from .common import CODE_WIDTH, SEVERITY_WIDTH, block_rows
 
@@ -16,7 +17,7 @@ def html_block(trace: Path, result: TraceResult) -> list[str]:
     """Render one trace as a preformatted block laid out like the CLI."""
     css = {ERROR: "err", WARNING: "warn"}
     indent = " " * (2 + CODE_WIDTH + 2 + SEVERITY_WIDTH + 2)
-    lines = [f'<span class="path">{html.escape(str(trace))}</span>']
+    lines = [f'<span class="path">{html.escape(path_text(trace))}</span>']
     for rule, severity, message in block_rows(result):
         head, *more = message.split("\n")
         link = f'<a href="#{rule.lower()}">{rule}</a>' if rule else ""

@@ -154,6 +154,30 @@ class Peak:
         self.value = max(self.value, later.value)
 
 
+class First:
+    """A fact about the first counted node; the earliest span that saw one owns it."""
+
+    def __init__(self) -> None:
+        """Start unset, as no node has been seen."""
+        self.value: bool | None = None
+
+    def see(self, value: bool) -> None:
+        """Record the fact of a node; only the first call counts."""
+        if self.value is None:
+            self.value = value
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by the recorded fact."""
+        return isinstance(other, First) and self.value == other.value
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def merge(self, later: "First") -> None:
+        """Keep the earlier span's fact; take the later one only if unset."""
+        if self.value is None:
+            self.value = later.value
+
+
 def merge_value(mine: object, theirs: object) -> object:
     """
     Fold the value of a later span into the value of an earlier one.

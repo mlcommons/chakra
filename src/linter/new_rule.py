@@ -115,6 +115,18 @@ def list_for_review(config: str, rule_id: str, name: str, severity: str) -> str:
     return "\n".join(lines)
 
 
+def unread_node_type(family: type, node_type: str) -> str:
+    """Explain why the family rejects the node type at import; empty when it reads it."""
+    node_types = list(et_def_pb2.NodeType.keys())
+    if node_type not in node_types:
+        return f"{node_type} is not a node type; choose from {', '.join(node_types)}"
+    allowed = family.node_types  # type: ignore[attr-defined]
+    if allowed is None or et_def_pb2.NodeType.Value(node_type) in allowed:
+        return ""
+    names = ", ".join(sorted(et_def_pb2.NodeType.Name(t) for t in allowed))
+    return f"{family.prefix} reads only {names}; add {node_type} to its node_types first"  # type: ignore[attr-defined]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Add a rule stub to the family with the given prefix; return the exit code."""
     parser = argparse.ArgumentParser(description="Add a defect rule stub and its example nodes to a family.")
@@ -128,9 +140,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"no family has the prefix {args.prefix}; prefixes: {', '.join(f.prefix for f in FAMILIES)}")
     if not RULE_NAME.fullmatch(args.name) or any(args.name == r.name for f in FAMILIES for r in f.rules.values()):
         parser.error(f"{args.name!r} is not a new kebab-case rule name")
-    node_types = list(et_def_pb2.NodeType.keys())
-    if args.node_type not in node_types:
-        parser.error(f"{args.node_type} is not a node type; choose from {', '.join(node_types)}")
+    unread = unread_node_type(family, args.node_type)
+    if unread:
+        parser.error(unread)
     # The scaffold edits source files; an installed package must stay as built
     if not (Path(__file__).resolve().parents[2] / "pyproject.toml").is_file():
         parser.error("run the scaffold from a source checkout of Chakra, not an installed package")

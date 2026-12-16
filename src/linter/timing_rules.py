@@ -20,7 +20,7 @@ from .index_builder import TraceIndex
 from .kineto_rules import DEFAULT_STREAM
 from .origin import TraceOrigin
 from .rule_config import WARNING
-from .rule_family import Hit, RuleFamily, rule
+from .rule_family import First, Hit, RuleFamily, rule
 from .sampling import SampleMap, Samples
 
 # Share of zero-duration nodes above which timing is absent for a trace
@@ -64,7 +64,7 @@ class TimingRules(RuleFamily):
         self.device_zero_ids = Samples()
         self.no_start = 0  # nodes whose start_time_micros is missing or 0
         self.no_start_ids = Samples()
-        self.first_has_no_start = False  # the first node sits at 0, as in a relative trace
+        self.first_no_start = First()  # the first node sits at 0, as in a relative trace
 
     def add(self, node: Node, index: TraceIndex) -> None:
         """Record the duration and start time of one node."""
@@ -72,8 +72,8 @@ class TimingRules(RuleFamily):
         if node.type == METADATA_NODE:
             return
         self.counted += 1
+        self.first_no_start.see(node.start_time_micros == 0)
         if node.start_time_micros == 0:
-            self.first_has_no_start = self.first_has_no_start or self.counted == 1
             self.no_start += 1
             self.no_start_ids.keep(node.id)
         on_device = index.value("stream", node.id, DEFAULT_STREAM) != DEFAULT_STREAM
@@ -178,7 +178,7 @@ class TimingRules(RuleFamily):
     @property
     def lone_first_node(self) -> bool:
         """True when only the first node is at 0, as a relative trace starts."""
-        return self.no_start == 1 and self.first_has_no_start
+        return self.no_start == 1 and bool(self.first_no_start.value)
 
     @rule(
         TIM004,

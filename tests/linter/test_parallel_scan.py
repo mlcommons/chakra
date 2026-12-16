@@ -1,5 +1,6 @@
 """A trace read by several processes yields what one process yields."""
 
+import copy
 import random
 from dataclasses import fields
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 from chakra.schema.protobuf.et_def_pb2 import COMM_COLL_NODE, COMM_SEND_NODE, COMP_NODE, Node
 from chakra.src.linter import parallel
-from chakra.src.linter.catalog import build_families, shipped_rules
+from chakra.src.linter.catalog import FAMILIES, build_families, shipped_rules
 from chakra.src.linter.dag_rules import DagRules
 from chakra.src.linter.index_builder import IndexBuilder, TraceIndex
 from chakra.src.linter.linter import lint_trace
@@ -84,8 +85,9 @@ def force_shards(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("force_shards")
 @pytest.mark.parametrize("jobs", [2, 3])
-def test_shards_merge_to_the_one_pass_index(tmp_path: Path, jobs: int) -> None:
-    path = write_trace(tmp_path / "t.et", random_nodes(600))
+@pytest.mark.parametrize("seed", range(1, 13))
+def test_shards_merge_to_the_one_pass_index(tmp_path: Path, jobs: int, seed: int) -> None:
+    path = write_trace(tmp_path / "t.et", random_nodes(600, seed))
     assert len(parallel.split_trace(path, jobs * parallel.RANGES_PER_JOB) or []) > 1
     one, many = read(path, 1), read(path, jobs)
     assert many.parallel, "the multiprocess read fell back to one pass"
@@ -177,3 +179,38 @@ def test_workers_report_progress_up_to_the_total(tmp_path: Path, monkeypatch: py
     counts = [done for done, _ in steps]
     assert counts == sorted(counts)
     assert steps[-1] == (600, 600)
+
+
+@pytest.mark.usefixtures("force_shards")
+@pytest.mark.parametrize("jobs", [2, 3])
+def test_a_mid_file_node_without_start_time_is_reported_with_any_jobs(tmp_path: Path, jobs: int) -> None:
+    nodes = [node(i, COMP_NODE, duration=3, start=i) for i in range(1, 601)]
+    path = write_trace(tmp_path / "t.et", nodes)
+    shards = parallel.split_trace(path, jobs * parallel.RANGES_PER_JOB) or []
+    assert len(shards) > 1
+    # The lone defect is the first node of the second shard, not of the file
+    nodes[shards[0].nodes].start_time_micros = 0
+    write_trace(path, nodes)
+    for count in (1, jobs):
+        families = {type(f).__name__: f for f in read(path, count).families}
+        assert not families["TimingRules"].lone_first_node, f"{count} jobs read the defect as a relative start"
+
+
+def facts(family: object) -> dict[str, object]:
+    """List the accumulators of a family, with dict order kept."""
+    return {k: listed(vars(v) if hasattr(v, "counts") else v) for k, v in vars(family).items() if not k.startswith("_")}
+
+
+@pytest.mark.parametrize("family_type", FAMILIES, ids=lambda f: f.__name__)
+def test_an_empty_span_is_the_identity_of_every_family_merge(tmp_path: Path, family_type: type) -> None:
+    """A fact about the first node must come from the earliest span that has a node."""
+    path = write_trace(tmp_path / "t.et", random_nodes(200))
+    built = next(f for f in read(path, 1).families if type(f) is family_type)
+    empty = family_type.create((), shipped_rules())
+    expected = facts(built)
+    later_empty = copy.deepcopy(built)
+    later_empty.merge(copy.deepcopy(empty))
+    assert facts(later_empty) == expected, "merging an empty later span changed the family"
+    earlier_empty = copy.deepcopy(empty)
+    earlier_empty.merge(copy.deepcopy(built))
+    assert facts(earlier_empty) == expected, "merging into an empty earlier span lost or changed a fact"

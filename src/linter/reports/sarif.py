@@ -10,8 +10,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..grading import Finding, TraceResult
-from ..rule_config import INFO, Rule
-from .common import trace_findings
+from ..rule_config import ERROR, FATAL, INFO, PASSED, Rule
+from .common import trace_findings, verdict_findings
 
 # SARIF 2.1.0 identifiers that code-scanning dashboards validate against
 SARIF_VERSION = "2.1.0"
@@ -40,8 +40,8 @@ def sarif_rule(rule: Rule) -> dict:
     }
 
 
-# SARIF names the informational level `note`
-SARIF_LEVEL = {INFO: "note"}
+# SARIF allows only none, note, warning and error
+SARIF_LEVEL = {INFO: "note", PASSED: "none", FATAL: ERROR}
 
 
 def sarif_result(finding: Finding, uri: str, index: dict[str, int]) -> dict:
@@ -74,7 +74,7 @@ def render_sarif(
         uri = artifact_uri(trace)
         suitability = {c: result.status(c)[0] for c in result.use_cases}
         artifacts.append({"location": {"uri": uri}, "properties": {"suitability": suitability}})
-        sarif_results += [sarif_result(f, uri, index) for f in trace_findings(result)]
+        sarif_results += [sarif_result(f, uri, index) for f in [*trace_findings(result), *verdict_findings(result)]]
     driver = {
         "name": TOOL_NAME,
         "rules": [sarif_rule(rule) for rule in rules.values()],

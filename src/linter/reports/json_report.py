@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..grading import TraceResult
 from ..rule_config import ERROR, WARNING
-from .common import trace_findings
+from .common import trace_findings, verdict_findings
 
 # Version of the entry layout; raise it when a key changes meaning
 SCHEMA_VERSION = 1
@@ -19,7 +19,8 @@ def render_json(results: list[tuple[Path, TraceResult]]) -> str:
     """Render findings per trace, following ESLint's json formatter layout."""
     entries = []
     for trace, result in results:
-        findings = trace_findings(result)
+        # The verdict rows carry the reasons that gate each use case
+        findings = [*trace_findings(result), *verdict_findings(result)]
         messages = [
             {
                 "nodeId": f.ids[0] if f.ids else None,

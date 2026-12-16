@@ -27,7 +27,10 @@ PLAIN_STATUSES = {READY}
 
 def cell(text: str) -> str:
     """Escape text for a markdown table cell; trace text must not become HTML."""
-    return html.escape(text, quote=False).replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>")
+    escaped = html.escape(text, quote=False).replace("\\", "\\\\")
+    # Brackets, bang and emphasis marks would turn trace text into links or images
+    escaped = re.sub(r"([|\[\]()!`*_])", r"\\\1", escaped)
+    return escaped.replace("\n", "<br>")
 
 
 def status_cell(status: str) -> str:
@@ -40,7 +43,7 @@ def status_cell(status: str) -> str:
 def table(headers: list[str], body: list[list[str]]) -> list[str]:
     """Render a markdown table."""
     lines = [f"| {' | '.join(headers)} |", f"|{'|'.join('---' for _ in headers)}|"]
-    lines += [f"| {' | '.join(cell(c) for c in row)} |" for row in body]
+    lines += [f"| {' | '.join(row)} |" for row in body]
     return lines
 
 
@@ -151,7 +154,7 @@ def markdown_block(trace: Path, result: TraceResult) -> list[str]:
     for rule, severity, message in block_rows(result):
         label = f"**{severity}**" if severity == ERROR else severity
         link = f"[`{rule}`](#{rule.lower()})" if rule else ""
-        body.append([link, label, message])
+        body.append([link, label, cell(message)])
     return [*table(["Code", "State", "Description"], body), ""]
 
 

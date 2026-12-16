@@ -31,6 +31,13 @@ from .rule_config import Rule, RuleConfigError, apply_overrides, severity_pinned
 LOG_LEVELS = ("debug", "info", "warning", "error", "critical")
 
 
+def path_argument(text: str) -> Path:
+    """Parse a path; an empty text, such as an unset variable, is no path."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("empty path; check for an unset variable")
+    return Path(text)
+
+
 def _raise(error: OSError) -> None:
     """Stop a folder walk at an unreadable folder, which would hide its traces."""
     raise error
@@ -76,6 +83,18 @@ def nested_traces(paths: list[Path]) -> list[Path]:
     return nested
 
 
+def unreadable(trace: Path) -> str:
+    """Name why a trace cannot be opened as a file; empty when it can."""
+    # A dangling link, a pipe or a locked file must not pass as a bad trace
+    if not trace.exists():
+        return "does not exist (a dangling link?)"
+    if not trace.is_file():
+        return "is not a regular file"
+    if not os.access(trace, os.R_OK):
+        return "is not readable"
+    return ""
+
+
 def find_traces(args: argparse.Namespace) -> list[Path] | None:
     """Return the traces to grade; None, after an error message, when none can be vouched for."""
     try:
@@ -85,6 +104,12 @@ def find_traces(args: argparse.Namespace) -> list[Path] | None:
     except OSError as exc:
         print(f"error: cannot read {exc.filename or 'a folder'}: {exc.strerror or exc}", file=sys.stderr)
         return None
+    # Unreadable input exits 2, never 1, so CI can tell it from a bad trace
+    for trace in traces:
+        why = unreadable(trace)
+        if why:
+            print(f"error: input trace {why}: {trace}", file=sys.stderr)
+            return None
     if skipped:
         print(
             f"error: {len(skipped)} .et trace(s) in subfolders would go ungraded, such as {skipped[0]}; "
@@ -104,7 +129,7 @@ def find_traces(args: argparse.Namespace) -> list[Path] | None:
 def build_parser() -> argparse.ArgumentParser:
     """Define the command-line options."""
     parser = argparse.ArgumentParser(description="Chakra trace linter.")
-    parser.add_argument("paths", nargs="*", type=Path, help="traces or dirs")
+    parser.add_argument("paths", nargs="*", type=path_argument, help="traces or dirs")
     parser.add_argument(
         "--recursive",
         action="store_true",
@@ -221,27 +246,35 @@ def lint_traces(
 
 
 def load_configuration(reference: str | None, settings: list[str]) -> tuple[dict[str, Rule], dict[str, UseCase], str]:
-    """Return the rules, the use cases and the key of the use case that gates."""
+    """
+    Return the rules, the use cases and the key of the use case that gates.
+
+    The [rules.*] tables of the use case file and the `--set` options form one
+    ordered list of settings. Overrides and severity pins both read that list,
+    so no source of settings can change a severity without pinning it.
+    """
     use_cases = shipped_use_cases()
-    # A --set severity wins over the severity re-grade of any use case
-    pinned = severity_pinned(shipped_rules(), settings)
-    if not reference:
-        rules = apply_overrides(shipped_rules(), settings)
-        return rules, {k: without_regrades(u, pinned) for k, u in use_cases.items()}, ""
-    path = resolve_use_case(reference)
-    selected = load_use_case(path, shipped_rules())
-    # A file of the shipped folder is a shipped use case; any other file must
-    # not shadow one by key, ID or name
-    if path.resolve().parent != USE_CASES_DIR.resolve():
-        for shipped in use_cases.values():
-            if selected.key == shipped.key or selected.id == shipped.id or selected.name == shipped.name:
-                raise RuleConfigError(
-                    f"use case file {path}: key {selected.key!r}, id {selected.id!r} or name {selected.name!r} "
-                    "is already used by a shipped use case"
-                )
-    rules = apply_overrides(shipped_rules(), [*load_rule_settings(path), *settings])
-    merged = {**use_cases, selected.key: selected}
-    return rules, {k: without_regrades(u, pinned) for k, u in merged.items()}, selected.key
+    selected: UseCase | None = None
+    file_settings: list[str] = []
+    if reference:
+        path = resolve_use_case(reference)
+        selected = load_use_case(path, shipped_rules())
+        # A file of the shipped folder is a shipped use case; any other file must
+        # not shadow one by key, ID or name
+        if path.resolve().parent != USE_CASES_DIR.resolve():
+            for shipped in use_cases.values():
+                if selected.key == shipped.key or selected.id == shipped.id or selected.name == shipped.name:
+                    raise RuleConfigError(
+                        f"use case file {path}: key {selected.key!r}, id {selected.id!r} or name {selected.name!r} "
+                        "is already used by a shipped use case"
+                    )
+        file_settings = load_rule_settings(path)
+        use_cases = {**use_cases, selected.key: selected}
+    every_setting = [*file_settings, *settings]
+    rules = apply_overrides(shipped_rules(), every_setting)
+    # A pinned severity wins over the severity re-grade of any use case
+    pinned = severity_pinned(shipped_rules(), every_setting)
+    return rules, {k: without_regrades(u, pinned) for k, u in use_cases.items()}, selected.key if selected else ""
 
 
 def require_scan_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

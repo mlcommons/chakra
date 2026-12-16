@@ -117,6 +117,7 @@ def test_a_run_adds_the_stub_and_lists_it_for_review(checkout, capsys) -> None:
         (["DAG", "Not_Kebab", "COMP_NODE"], "not a new kebab-case rule name"),
         (["DAG", next(iter(DagRules.rules.values())).name, "COMP_NODE"], "not a new kebab-case rule name"),
         (["DAG", "dag-new-check", "NOT_A_NODE"], "is not a node type"),
+        (["COM", "comm-storage-check", "STORAGE_NODE"], "add STORAGE_NODE to its node_types"),
     ],
 )
 def test_bad_arguments_are_rejected_and_nothing_is_written(checkout, capsys, args, message) -> None:

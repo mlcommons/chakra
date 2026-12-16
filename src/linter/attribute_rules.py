@@ -105,7 +105,7 @@ class AttributeRules(RuleFamily):
         # Skip the per-name walk when every required bit is set
         if unknown or (cpu if is_cpu else base) & ~index.attr_mask[node_id]:
             required = self.CONVERTER_ATTRS if is_cpu else ()
-            for name in {"is_cpu_op", *required}:
+            for name in dict.fromkeys(("is_cpu_op", *sorted(required))):
                 if not index.has_attr(node_id, name):
                     self.missing[name] += 1
                     self.missing_ids.add(name, node_id)
