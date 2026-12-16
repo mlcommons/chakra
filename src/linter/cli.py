@@ -47,6 +47,8 @@ def traces_in(folder: Path, recursive: bool) -> list[Path]:
             dirs.clear()
             continue
         seen.add(real)
+        # A fixed order makes the path of a twice-linked folder repeatable
+        dirs.sort()
         # The extension matches in any case, so a .ET trace is never skipped
         found.extend(Path(root, f) for f in files if f.lower().endswith(".et"))
         if not recursive:

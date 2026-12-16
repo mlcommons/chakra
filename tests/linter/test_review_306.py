@@ -14,6 +14,7 @@ from chakra.src.linter.index_builder import is_header_wire
 from chakra.src.linter.io_fields import parse_io
 from chakra.src.linter.linter_config import shipped_use_cases
 from chakra.src.linter.reports import stylish
+from chakra.src.linter.reports.markdown import trace_anchors
 from chakra.src.linter.rule_config import SEVERITIES
 from families import node, write_trace
 
@@ -115,6 +116,10 @@ def test_a_header_with_an_unknown_field_is_still_a_header() -> None:
     header = GlobalMetadata(version="0.0.4").SerializeToString()
     # Field 15, length-delimited, as a newer writer might add
     assert is_header_wire(header + bytes([0x7A, 0x01, 0x00]))
+    # Unknown varint, fixed64 and fixed32 fields of a newer writer pass too
+    assert is_header_wire(header + bytes([0x78, 0x05]))
+    assert is_header_wire(header + bytes([0x79, *range(8)]))
+    assert is_header_wire(header + bytes([0x7D, *range(4)]))
     # A node starts with a varint, so it is not a header
     assert not is_header_wire(bytes([0x08, 0x01]))
 
@@ -253,3 +258,21 @@ def test_deep_io_text_never_reaches_the_parsers(monkeypatch) -> None:
     monkeypatch.setattr(io_fields.json, "loads", parsed)
     monkeypatch.setattr(io_fields, "literal_list", parsed)
     assert parse_io("[" * 101 + "]" * 101) is None
+
+
+def test_a_folder_linked_twice_is_reported_under_the_first_name_in_order(tmp_path) -> None:
+    (tmp_path / "real").mkdir()
+    write_trace(tmp_path / "real" / "t.et", [node(1, rf_id=1)])
+    (tmp_path / "blink").symlink_to(tmp_path / "real", target_is_directory=True)
+    (tmp_path / "alink").symlink_to(tmp_path / "real", target_is_directory=True)
+    assert cli.collect_traces([tmp_path], recursive=True) == [tmp_path / "alink" / "t.et"]
+
+
+def test_html_anchors_match_the_toc_ids_of_non_ascii_and_repeated_names() -> None:
+    import markdown
+
+    names = ["dup.et", "dup.et", "名前ü.et", "a&b.et"]
+    results = [(Path(n), None) for n in names]
+    ids = trace_anchors(results, as_html=True)
+    html_out = markdown.markdown("\n\n".join(f"## {n}" for n in names), extensions=["toc"])
+    assert all(f'id="{i}"' in html_out for i in ids)

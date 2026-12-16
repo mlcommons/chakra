@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 
+from markdown.extensions.toc import slugify as toc_slugify
+
 from ..environment import chakra_version, package_version
 from ..grading import READY, TraceResult
 from ..linter_config import UseCase, shipped_use_cases
@@ -48,12 +50,14 @@ def safe_name(trace: Path) -> str:
 
 
 def trace_anchors(results: list[tuple[Path, TraceResult]], as_html: bool = False) -> list[str]:
-    """Return the heading anchor of each trace section, in order; Python-Markdown repeats with `_`, GitHub with `-`."""
+    """Return the heading anchor of each trace section, in order; the HTML report uses the toc slug, GitHub its own."""
     joiner = "_" if as_html else "-"
     seen: Counter = Counter()
     anchors = []
     for trace, _ in results:
-        slug = re.sub(r"[^\w\- ]", "", trace.name.lower()).replace(" ", "-")
+        slug = (
+            toc_slugify(trace.name, "-") if as_html else re.sub(r"[^\w\- ]", "", trace.name.lower()).replace(" ", "-")
+        )
         anchors.append(f"{slug}{joiner}{seen[slug]}" if seen[slug] else slug)
         seen[slug] += 1
     return anchors

@@ -238,16 +238,26 @@ def read_varint(buf: bytes, pos: int) -> tuple[int, int]:
 
 
 def is_header_wire(buf: bytes) -> bool:
-    """Tell whether every top-level field is length-delimited; unknown fields of a newer writer pass."""
+    """Tell whether the first message is a header: fields 1 and 2 length-delimited, other fields skipped."""
     pos = 0
     try:
         while pos < len(buf):
             tag, pos = read_varint(buf, pos)
-            # A node starts with a varint field; a header holds only messages
-            if tag & 7 != 2:
+            wire = tag & 7
+            # A node starts with a varint field 1 (its id); a header never does
+            if tag >> 3 in (1, 2) and wire != 2:
                 return False
-            size, pos = read_varint(buf, pos)
-            pos += size
+            if wire == 0:
+                _, pos = read_varint(buf, pos)
+            elif wire == 1:
+                pos += 8
+            elif wire == 5:
+                pos += 4
+            elif wire == 2:
+                size, pos = read_varint(buf, pos)
+                pos += size
+            else:
+                return False
     except IndexError:
         return False
     return pos == len(buf)
