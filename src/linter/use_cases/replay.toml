@@ -60,6 +60,8 @@ rules = [
     "COM007", # warning: comm-zero-size
     "COM008", # error: comm-unknown-type
     "COM010", # error: comm-negative-size
+    "COM011", # warning: comm-implausible-size
+    "COM012", # error: comm-negative-peer
     "STO006", # warning: sto-open-no-path
     "STO007", # warning: sto-zero-size
     "STO008", # warning: sto-block-no-device

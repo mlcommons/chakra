@@ -41,6 +41,8 @@ rules = [
     "COM007", # warning: comm-zero-size
     "COM008", # error: comm-unknown-type
     "COM010", # error: comm-negative-size
+    "COM011", # warning: comm-implausible-size
+    "COM012", # error: comm-negative-peer
     "STO001", # error: sto-missing-info
     "STO002", # error: sto-payload-mismatch
     "STO003", # error: sto-unknown-level
@@ -60,6 +62,7 @@ rules = [
     "KIN003", # warning: kineto-multi-parent
     "TIM001", # warning: timing-absent
     "TIM003", # warning: synthetic-timing-unknown
+    "TIM007", # warning: duration-implausible
     "COM004", # warning: comm-missing-pg-name
     "STO006", # warning: sto-open-no-path
     "STO007", # warning: sto-zero-size

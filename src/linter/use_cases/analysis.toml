@@ -53,6 +53,9 @@ rules = [
     "TIM002", # warning: timing-partial
     "TIM003", # warning: synthetic-timing-unknown
     "TIM004", # warning: start-time-missing
+    "TIM005", # warning: start-before-dependency
+    "TIM006", # warning: start-after-capture
+    "TIM007", # warning: duration-implausible
     "COM001", # error: comm-no-device-data
     "COM002", # error: comm-missing-type
     "COM003", # error: comm-missing-size
@@ -60,6 +63,8 @@ rules = [
     "COM007", # warning: comm-zero-size
     "COM008", # error: comm-unknown-type
     "COM010", # error: comm-negative-size
+    "COM011", # warning: comm-implausible-size
+    "COM012", # error: comm-negative-peer
     "STO001", # error: sto-missing-info
     "STO002", # error: sto-payload-mismatch
     "STO003", # error: sto-unknown-level

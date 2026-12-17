@@ -29,6 +29,9 @@ ZERO_WARN_RATIO = 0.5
 # Share above which timing is partial; healthy samples stay below 5%
 ZERO_PARTIAL_RATIO = 0.05
 
+# Longest plausible node, in microseconds: one day; real captures last seconds
+MAX_NODE_MICROS = 86_400_000_000
+
 # Node types whose durations must not all be zero
 CHECKED_TYPES = {
     COMP_NODE: "compute",
@@ -50,6 +53,9 @@ class TimingRules(RuleFamily):
     TIM002 = "TIM002"  # some nodes lack a duration
     TIM003 = "TIM003"  # synthetic trace without durations
     TIM004 = "TIM004"  # node without a start time
+    TIM005 = "TIM005"  # node starts before a node it depends on
+    TIM006 = "TIM006"  # node starts after the capture ends
+    TIM007 = "TIM007"  # node lasts longer than one day
 
     def __init__(self, disabled: Iterable[str] = ()) -> None:
         """Start with no timing data."""
@@ -65,6 +71,11 @@ class TimingRules(RuleFamily):
         self.no_start = 0  # nodes whose start_time_micros is missing or 0
         self.no_start_ids = Samples()
         self.first_no_start = First()  # the first node sits at 0, as in a relative trace
+        self.starts: dict[int, int] = {}  # start time of each node that has one
+        self.late = 0  # nodes that start after finish_ts
+        self.late_ids = Samples()
+        self.long = 0  # nodes longer than one day
+        self.long_ids = Samples()
 
     def add(self, node: Node, index: TraceIndex) -> None:
         """Record the duration and start time of one node."""
@@ -76,6 +87,15 @@ class TimingRules(RuleFamily):
         if node.start_time_micros == 0:
             self.no_start += 1
             self.no_start_ids.keep(node.id)
+        else:
+            self.starts[node.id] = node.start_time_micros
+            finish = index.header.get("finish_ts")
+            if isinstance(finish, int) and node.start_time_micros > finish:
+                self.late += 1
+                self.late_ids.keep(node.id)
+        if node.duration_micros > MAX_NODE_MICROS:
+            self.long += 1
+            self.long_ids.keep(node.id)
         on_device = index.value("stream", node.id, DEFAULT_STREAM) != DEFAULT_STREAM
         self.device += on_device
         if node.duration_micros == 0:
@@ -204,3 +224,64 @@ class TimingRules(RuleFamily):
         ):
             return []
         return [Hit(self.TIM004, self.no_start_ids, {"count": self.no_start, "total": self.counted})]
+
+    @rule(
+        TIM005,
+        name="start-before-dependency",
+        severity=WARNING,
+        message="node starts before a node it depends on",
+        description=(
+            "A node of a captured trace has a start_time_micros earlier than that of a node in its "
+            "ctrl_deps or data_deps. A node cannot start before the node it waits for, so one of the two "
+            "times is wrong. Analysis cannot order the nodes on the timeline or attribute the wait. Nodes "
+            "without a start time (TIM004) are skipped. Replay and simulation do not use start times. "
+            "Synthetic traces are exempt."
+        ),
+    )
+    def start_before_dependency(self, index: TraceIndex) -> list[Hit]:
+        """Report nodes that start before one of their dependencies."""
+        if index.origin is TraceOrigin.SYNTHETIC:
+            return []
+        count, ids = 0, Samples()
+        for node_id, start in self.starts.items():
+            deps = index.ctrl_deps.get(node_id, ()) + index.data_deps.get(node_id, ())
+            if any(start < self.starts.get(dep, 0) for dep in deps):
+                count += 1
+                ids.keep(node_id)
+        return [Hit(self.TIM005, ids, {"count": count, "total": self.counted})] if count else []
+
+    @rule(
+        TIM006,
+        name="start-after-capture",
+        severity=WARNING,
+        message="node starts after finish_ts",
+        description=(
+            "A node of a captured trace has a start_time_micros later than the finish_ts of the global "
+            "metadata. The capture ended before the node began, so the node or the capture window is wrong. "
+            "Analysis cannot place the node on the timeline. Replay and simulation do not use start times. "
+            "Synthetic traces are exempt."
+        ),
+    )
+    def start_after_capture(self, index: TraceIndex) -> list[Hit]:
+        """Report nodes that start after the capture finished."""
+        if index.origin is TraceOrigin.SYNTHETIC or not self.late:
+            return []
+        return [Hit(self.TIM006, self.late_ids, {"count": self.late, "total": self.counted})]
+
+    @rule(
+        TIM007,
+        name="duration-implausible",
+        severity=WARNING,
+        message="duration longer than one day",
+        description=(
+            "A node of a captured trace lasts longer than one day. A capture spans seconds to minutes, so the "
+            "duration is corrupt, or in the wrong unit. Analysis totals and the simulator cost of the node are "
+            "wrong. The capture window is not the limit, as the window of real traces can be shorter than "
+            "their longest node. Replay does not use durations. Synthetic traces are exempt."
+        ),
+    )
+    def duration_implausible(self, index: TraceIndex) -> list[Hit]:
+        """Report nodes whose duration exceeds one day."""
+        if index.origin is TraceOrigin.SYNTHETIC or not self.long:
+            return []
+        return [Hit(self.TIM007, self.long_ids, {"count": self.long, "total": self.counted})]

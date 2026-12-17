@@ -43,6 +43,8 @@ class CommRules(RuleFamily):
     COM008 = "COM008"  # comm_type outside the schema enum
     COM009 = "COM009"  # collective count per comm_type
     COM010 = "COM010"  # negative comm_size
+    COM011 = "COM011"  # implausibly large comm_size
+    COM012 = "COM012"  # negative peer rank
 
     # Attributes every collective node must carry for replay
     COLL_ATTRS = ("comm_type", "comm_size", "pg_name")
@@ -53,6 +55,15 @@ class CommRules(RuleFamily):
 
     # comm_type values that the Chakra schema defines
     COMM_TYPES = frozenset(CollectiveCommType.values())
+
+    # Largest plausible transfer of one node: 1 PiB; no job moves more in one call
+    MAX_COMM_SIZE = 1 << 50
+
+    # Peer attributes of a send or receive that must hold a rank, not a negative value
+    PEER_ATTRS = ("comm_src", "comm_dst")
+
+    # Value fields that hold an integer rank
+    INT_KINDS = frozenset(("int32_val", "int64_val", "uint32_val", "uint64_val", "sint32_val", "sint64_val"))
 
     # Report order of node types
     TYPE_ORDER = (COMM_COLL_NODE, *P2P_TYPES)
@@ -93,6 +104,31 @@ class CommRules(RuleFamily):
         name = items[(0 if seq_first else 1) + 3] if len(items) > (0 if seq_first else 1) + 3 else ""
         return "".join(c for c in name.lower() if c.isalpha()) if isinstance(name, str) else ""
 
+    def node_defects(self, node: Node, index: TraceIndex) -> list[str]:
+        """Name the attributes and values that a communication node lacks or gets wrong."""
+        node_id = node.id
+        coll = node.type == COMM_COLL_NODE
+        required = self.COLL_ATTRS if coll else self.P2P_ATTRS
+        missing = [name for name in required if not index.has_attr(node_id, name)]
+        comm_type = index.value("comm_type", node_id)
+        size = index.value("comm_size", node_id)
+        # A barrier moves no data, so its zero size is expected
+        if size == 0 and not (coll and comm_type == BARRIER):
+            missing.append("zero_size")
+        if size is not None and size < 0:
+            missing.append("negative_size")
+        if size is not None and size > self.MAX_COMM_SIZE:
+            missing.append("huge_size")
+        # A stored attribute that is present but has no value was written with the wrong type
+        for name in ("comm_type", "comm_size"):
+            if name in required and index.has_attr(node_id, name) and index.value(name, node_id) is None:
+                missing.append(name)
+        if not coll and self.negative_peer(node):
+            missing.append("negative_peer")
+        if coll and comm_type is not None and comm_type not in self.COMM_TYPES:
+            missing.append("unknown_type")
+        return missing
+
     def add(self, node: Node, index: TraceIndex) -> None:
         """Record missing attributes and zero sizes of one communication node."""
         node_type, node_id = node.type, node.id
@@ -103,20 +139,19 @@ class CommRules(RuleFamily):
                 self.host_ids.keep(node_id)
             return
         self.device_comm += 1
-        required = self.COLL_ATTRS if node_type == COMM_COLL_NODE else self.P2P_ATTRS
-        missing = [name for name in required if not index.has_attr(node_id, name)]
-        comm_type = index.value("comm_type", node_id)
-        size = index.value("comm_size", node_id)
-        # A barrier moves no data, so its zero size is expected
-        if size == 0 and not (node_type == COMM_COLL_NODE and comm_type == BARRIER):
-            missing.append("zero_size")
-        if size is not None and size < 0:
-            missing.append("negative_size")
-        if node_type == COMM_COLL_NODE and comm_type is not None and comm_type not in self.COMM_TYPES:
-            missing.append("unknown_type")
+        missing = self.node_defects(node, index)
         for name in missing:
             self.missing[node_type, name] += 1
             self.ids.add((node_type, name), node_id)
+
+    @classmethod
+    def negative_peer(cls, node: Node) -> bool:
+        """Tell whether a peer attribute of the node holds a negative integer."""
+        for attr in node.attr:
+            kind = attr.WhichOneof("value")
+            if attr.name in cls.PEER_ATTRS and kind in cls.INT_KINDS and getattr(attr, kind) < 0:
+                return True
+        return False
 
     def missing_hits(self, rule_id: str, key: str) -> list[Hit]:
         """List one hit per node type that lacks the named attribute."""
@@ -155,10 +190,10 @@ class CommRules(RuleFamily):
         COM002,
         name="comm-missing-type",
         severity=ERROR,
-        message="missing comm_type attribute",
+        message="missing or mistyped comm_type attribute",
         description=(
-            "A collective node lacks comm_type. Replay and simulation cannot tell which collective to run, "
-            "such as all-reduce or all-gather."
+            "A collective node lacks comm_type, or stores it with a type other than int64. Replay and "
+            "simulation cannot tell which collective to run, such as all-reduce or all-gather."
         ),
     )
     def missing_type(self, index: TraceIndex) -> list[Hit]:
@@ -169,9 +204,10 @@ class CommRules(RuleFamily):
         COM003,
         name="comm-missing-size",
         severity=ERROR,
-        message="missing comm_size attribute",
+        message="missing or mistyped comm_size attribute",
         description=(
-            "A collective, send or receive node lacks comm_size. Replay and simulation cannot size the transfer."
+            "A collective, send or receive node lacks comm_size, or stores it with a type other than int64, such "
+            "as a string. Replay and simulation cannot size the transfer."
         ),
     )
     def missing_size(self, index: TraceIndex) -> list[Hit]:
@@ -296,6 +332,37 @@ class CommRules(RuleFamily):
     def negative_size(self, index: TraceIndex) -> list[Hit]:
         """Report communication nodes that declare a negative size."""
         return self.missing_hits(self.COM010, "negative_size")
+
+    @rule(
+        COM011,
+        name="comm-implausible-size",
+        severity=WARNING,
+        message="comm_size above 1 PiB",
+        description=(
+            "A communication node declares a comm_size above 1 PiB (2^50 bytes). No job moves that much in "
+            "one call, so the value is probably corrupt or in the wrong unit. Replay and simulation would "
+            "size the transfer from it, and the simulator would model an impossible run time."
+        ),
+    )
+    def implausible_size(self, index: TraceIndex) -> list[Hit]:
+        """Report communication nodes that declare an implausibly large size."""
+        return self.missing_hits(self.COM011, "huge_size")
+
+    @rule(
+        COM012,
+        name="comm-negative-peer",
+        severity=ERROR,
+        message="negative comm_src or comm_dst",
+        description=(
+            "A send or receive node declares a negative peer rank in comm_src or comm_dst. A rank is never "
+            "negative, so the value is corrupt. Replay and simulation cannot find the peer, and the transfer "
+            "cannot pair with its counterpart. A send without a counterpart in the trace is not reported: "
+            "a trace holds one rank, so the other end legitimately lives in another trace."
+        ),
+    )
+    def negative_peer_rank(self, index: TraceIndex) -> list[Hit]:
+        """Report point-to-point nodes with a negative peer rank."""
+        return self.missing_hits(self.COM012, "negative_peer")
 
     @staticmethod
     def comm_type_name(value: int) -> str:
