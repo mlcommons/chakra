@@ -551,7 +551,7 @@ def test_readme_has_a_short_development_section() -> None:
     assert len(section.strip().splitlines()) <= 15
     assert "just setup" in section
     assert "just gate" in section
-    assert "(doc/DEVELOPMENT.md)" in section
+    assert "(https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)" in section  # absolute: PyPI shows it
     assert "pip setup still works" in section  # nobody has to move to uv
 
 
