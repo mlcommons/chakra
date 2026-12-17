@@ -46,15 +46,15 @@ uv pip install mlc-chakra
 
 Use this only if you change the Chakra code. Everyone else installs from PyPI, as above.
 
+Install [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/) first. The [Development Guide](doc/DEVELOPMENT.md#what-you-need) says how.
+
 ```bash
 git clone https://github.com/mlcommons/chakra.git
 cd chakra
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -e . -r requirements-dev.txt
+just setup
 ```
 
-The install is editable, so a change to the code takes effect at once. `requirements-dev.txt` adds the test and lint tools. The [Development Guide](doc/DEVELOPMENT.md) explains how to run the checks, and the `uv` and `just` setup.
+`just setup` installs Python 3.11, the Chakra package and the test and lint tools into `.venv`. The install is editable, so a change to the code takes effect at once. Run `just gate` to check a change. The [Development Guide](doc/DEVELOPMENT.md) explains the daily steps.
 
 ### Uninstall
 
@@ -188,10 +188,10 @@ The C++ execution trace feeder is no longer part of this repository. Simulators 
 
 A tool stops with a message that starts `google.protobuf.runtime_version.VersionError: Detected` and names a gencode and a runtime version, for example `gencode 6.31.1 runtime 6.30.2`. It means that another package, or a later install, replaced protobuf with an older version.
 
-The tools that read or write Chakra traces in the protobuf format show this error. Examples are `chakra_converter`, `chakra_jsonizer` and `chakra_visualizer`. `chakra_trace_link` does not, so it can work while the others fail. Install a supported version again:
+The tools that read or write Chakra traces in the protobuf format show this error. Examples are `chakra_converter`, `chakra_jsonizer` and `chakra_visualizer`. `chakra_trace_link` does not, so it can work while the others fail. Install Chakra again. Pip checks the dependencies of an installed package and replaces protobuf with a version that Chakra supports:
 
 ```bash
-pip install "protobuf>=6.31.1,<8"
+pip install --upgrade mlc-chakra
 ```
 
 ### Two Chakra installs

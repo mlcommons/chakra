@@ -6,6 +6,11 @@ This is a repository of Chakra schema and a complementary set of tools and capab
 
 Chakra is under active development as a [MLCommons](https://mlcommons.org/en)® research project. Please see [MLCommons Chakra Working Group](https://mlcommons.org/en/groups/research-chakratracebench/) for more details for participating in this effort.
 
+## Where to start
+
+- **Use Chakra:** read the [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md).
+- **Change Chakra:** read the [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md).
+
 ## Install
 
 Chakra needs Python 3.11 or later.
@@ -18,13 +23,6 @@ pip install mlc-chakra
 
 The [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
 
-## Documentation
-
-- [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md)
-- [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)
-- [Chakra Wiki](https://github.com/mlcommons/chakra/wiki)
-- [Chakra Traces Library](https://github.com/mlcommons/chakra/wiki/Chakra-Trace-Library)
-
 ## Development
 
 Set up with [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/):
@@ -35,6 +33,13 @@ just gate    # lint, types, tests and more
 ```
 
 The pip setup still works. The [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md) explains both setups, the daily steps, and how to run the CI workflows on your computer.
+
+## Documentation
+
+- [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md)
+- [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)
+- [Chakra Wiki](https://github.com/mlcommons/chakra/wiki)
+- [Chakra Traces Library](https://github.com/mlcommons/chakra/wiki/Chakra-Trace-Library)
 
 ## Contributing
 
