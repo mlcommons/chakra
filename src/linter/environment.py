@@ -1,7 +1,7 @@
 """
 Versions of the installed packages, for messages and reports.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from functools import cache

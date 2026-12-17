@@ -1,7 +1,7 @@
 """
 Linter configuration file: use cases and rule settings, applied to findings.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import re

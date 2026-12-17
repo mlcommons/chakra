@@ -1,7 +1,7 @@
 """
 Metadata rules fed by the single pass over a trace.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from collections.abc import Iterable

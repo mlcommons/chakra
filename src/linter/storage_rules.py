@@ -1,7 +1,7 @@
 """
 Storage rules fed by the single pass over a trace.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from chakra.schema.protobuf.et_def_pb2 import (

@@ -1,7 +1,7 @@
 """
 Single-pass trace ingestion that builds the dictionaries rules read.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import logging

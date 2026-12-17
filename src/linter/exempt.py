@@ -1,7 +1,7 @@
 """
 Name matching for annotations that need no schema.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import fnmatch

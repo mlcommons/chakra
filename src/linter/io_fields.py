@@ -1,7 +1,7 @@
 """
 Parsing and counting of the I/O fields (values, shapes, types) of a node.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import ast

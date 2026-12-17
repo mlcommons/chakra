@@ -1,7 +1,7 @@
 """
 SARIF 2.1.0 report for code-scanning dashboards.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import json

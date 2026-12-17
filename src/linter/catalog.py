@@ -1,7 +1,7 @@
 """
 Shipped rule catalog: every family and its rules, in report order.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from collections.abc import Mapping

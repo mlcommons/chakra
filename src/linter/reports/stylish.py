@@ -1,7 +1,7 @@
 """
 Stylish CLI output, after ESLint's format.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from collections import Counter

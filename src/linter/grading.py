@@ -1,7 +1,7 @@
 """
 Grading of a trace per use case; policy comes from the config file.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from collections import Counter

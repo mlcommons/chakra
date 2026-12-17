@@ -1,7 +1,7 @@
 """
 Report pieces shared by the CLI, markdown and HTML renderers.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from ..grading import NOT_SUITABLE, READY, REVIEW, Finding, TraceResult

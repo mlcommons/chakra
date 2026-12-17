@@ -1,7 +1,7 @@
 """
 HTML report: CLI-style trace blocks and the standalone page.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import html

@@ -1,7 +1,7 @@
 """
 Listings for --list-rules and --list-use-cases.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from .catalog import FAMILIES, shipped_rules

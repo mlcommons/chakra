@@ -1,7 +1,7 @@
 """
 Where a trace came from, inferred once from its content.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 from collections.abc import Container

@@ -1,7 +1,7 @@
 """
 Scaffold a defect rule in a family module: `python -m chakra.src.linter.new_rule`.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import argparse

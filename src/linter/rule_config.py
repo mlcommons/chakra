@@ -1,7 +1,7 @@
 """
 Rule model, validation and rule setting overrides.
 
-Copyright (C) Keysight Technologies, Inc - All Rights Reserved.
+Copyright (c) 2026 Keysight Technologies, Inc.
 """
 
 import logging
