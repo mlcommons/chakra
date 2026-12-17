@@ -19,7 +19,7 @@ If you only want to use Chakra, read the [User Guide](../USER_GUIDE.md).
 | Tool | Needed for | Install on macOS |
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | Python, the virtual environment, the dependencies | `brew install uv` |
-| [just](https://just.systems/) 1.38 or later | The recipes. | `brew install just` |
+| [just](https://just.systems/) 1.39 or later | The recipes. | `brew install just` |
 | [Docker](https://docs.docker.com/get-started/get-docker/) | `just act` and `just ci-github-lint` | Docker Desktop or OrbStack |
 | [act](https://nektosact.com/) | `just act` only | `brew install act` |
 
