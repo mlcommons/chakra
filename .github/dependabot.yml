@@ -5,6 +5,15 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # init and analyze must share one version. A solo bump of either fails CodeQL.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+      codeql-action-security:
+        applies-to: security-updates
+        patterns:
+          - "github/codeql-action*"
 
   # pyproject.toml, requirements-dev.txt and uv.lock. A bump of a dev tool changes the pins in all three. `just test` fails when the pins in the first two files differ.
   - package-ecosystem: "uv"

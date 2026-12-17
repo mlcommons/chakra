@@ -22,7 +22,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/mlcommons/chakra"
-Documentation = "https://github.com/mlcommons/chakra/README.md"
+Documentation = "https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md"
 Repository = "https://github.com/mlcommons/chakra.git"
 
 # The version comes from the newest git tag vX.Y.Z (see .github/workflows/release.yml).
@@ -112,7 +112,7 @@ min_confidence = 100
 dev = [
     "pyright==1.1.414",
     "pytest==9.2.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "vulture==2.16",
     "markdown==3.11.2",
     "types-Markdown==3.11.4.20261206",
