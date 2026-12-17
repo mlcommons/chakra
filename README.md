@@ -16,10 +16,12 @@ Chakra is under active development as a [MLCommons](https://mlcommons.org/en)® 
 Chakra needs Python 3.11 or later.
 
 ```bash
-python3 -m venv chakra_env
+uv venv chakra_env --python 3.11
 source chakra_env/bin/activate
-pip install mlc-chakra
+uv pip install mlc-chakra
 ```
+
+To use `venv` and `pip` instead of [uv](https://docs.astral.sh/uv/), see the [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md#alternative-install-with-pip).
 
 The [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
 

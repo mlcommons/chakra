@@ -188,10 +188,10 @@ The C++ execution trace feeder is no longer part of this repository. Simulators 
 
 A tool stops with a message that starts `google.protobuf.runtime_version.VersionError: Detected` and names a gencode and a runtime version, for example `gencode 6.31.1 runtime 6.30.2`. It means that another package, or a later install, replaced protobuf with an older version.
 
-The tools that read or write Chakra traces in the protobuf format show this error. Examples are `chakra_converter`, `chakra_jsonizer` and `chakra_visualizer`. `chakra_trace_link` does not, so it can work while the others fail. Install Chakra again. Pip checks the dependencies of an installed package and replaces protobuf with a version that Chakra supports:
+The tools that read or write Chakra traces in the protobuf format show this error. Examples are `chakra_converter`, `chakra_jsonizer` and `chakra_visualizer`. `chakra_trace_link` does not, so it can work while the others fail. Install Chakra again. uv and pip check the dependencies of an installed package and replace protobuf with a version that Chakra supports:
 
 ```bash
-pip install --upgrade mlc-chakra
+uv pip install --upgrade mlc-chakra    # or: pip install --upgrade mlc-chakra
 ```
 
 ### Two Chakra installs
