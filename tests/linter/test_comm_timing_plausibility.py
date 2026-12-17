@@ -61,11 +61,13 @@ def test_size_above_one_pebibyte_is_implausible(size: int, flagged: bool) -> Non
 
 @pytest.mark.parametrize("peer", ["comm_src", "comm_dst"])
 def test_negative_peer_rank_is_flagged(peer: str) -> None:
-    assert comm_hits(node(1, COMM_SEND_NODE, **{**P2P, peer: -5})) == {"COM012": 1}
+    src, dst = (-5, 1) if peer == "comm_src" else (0, -5)
+    built = node(1, COMM_SEND_NODE, comm_size=8, comm_src=src, comm_dst=dst)
+    assert comm_hits(built) == {"COM012": 1}
 
 
 def test_peer_of_any_integer_kind_is_read() -> None:
-    built = node(1, COMM_SEND_NODE, **{**P2P, "comm_dst": 1})
+    built = node(1, COMM_SEND_NODE, comm_size=8, comm_src=0, comm_dst=1)
     built.attr.remove(next(a for a in built.attr if a.name == "comm_dst"))
     built.attr.append(AttributeProto(name="comm_dst", int32_val=-5))
     assert comm_hits(built) == {"COM012": 1}
@@ -73,7 +75,7 @@ def test_peer_of_any_integer_kind_is_read() -> None:
 
 def test_valid_peers_and_unpaired_send_are_clean() -> None:
     # One trace holds one rank, so a send without a receive is legitimate
-    assert comm_hits(node(1, COMM_SEND_NODE, **P2P)) == {}
+    assert comm_hits(node(1, COMM_SEND_NODE, comm_size=8, comm_src=0, comm_dst=1)) == {}
 
 
 # --- Timing --------------------------------------------------------------
@@ -112,7 +114,7 @@ def test_forward_dependency_is_compared_too() -> None:
 
 
 def test_start_after_finish_ts_is_flagged() -> None:
-    header = {"pid": 1, "finish_ts": 10_000}
+    header: dict[str, object] = {"pid": 1, "finish_ts": 10_000}
     assert timing_hits(node(1, start=10_001), node(2, start=10_000), header=header) == {"TIM006": 1}
 
 
@@ -127,7 +129,7 @@ def test_duration_above_one_day_is_flagged() -> None:
 
 def test_capture_window_does_not_limit_duration() -> None:
     # Real traces carry a window shorter than their longest node
-    header = {"pid": 1, "start_ts": 1000, "finish_ts": 1713}
+    header: dict[str, object] = {"pid": 1, "start_ts": 1000, "finish_ts": 1713}
     assert timing_hits(node(1, duration=11_367), header=header) == {}
 
 
