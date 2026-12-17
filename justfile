@@ -1,7 +1,9 @@
 # Developer tasks for chakra. Run `just` to list them.
 
 # The Python that uv and CI use. It comes from .python-version.
+# The export makes every recipe use it, also when your shell sets another UV_PYTHON.
 python := trim(read(".python-version"))
+export UV_PYTHON := python
 
 default:
     @just --list
@@ -71,11 +73,6 @@ wheel-check:
 # Check that uv.lock matches pyproject.toml
 lock-check:
     uv lock --check
-
-# requirements-dev.txt is deprecated. It holds the dev group of uv.lock for people who still install with pip.
-# Write requirements-dev.txt from uv.lock (run it after `uv lock`)
-requirements-dev:
-    { printf '%s\n' "# DEPRECATED: use \`just setup\` (uv) instead. This file will be deleted in the next release." "# Generated from uv.lock by \`just requirements-dev\`. Do not edit it by hand."; uv export --frozen --only-group dev --no-emit-project --no-hashes --no-annotate --no-header --quiet; } > requirements-dev.txt
 
 # The full check. Run it before you open a pull request.
 gate: lock-check lint lint-scripts types test test-slow proto-check proto-smoke wheel-check

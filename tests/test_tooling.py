@@ -128,10 +128,12 @@ SETUP_PYTHON_WORKFLOWS = {"install_timing.yml"}
 
 def test_python_version_file_matches_ci_and_requires_python() -> None:
     # uv and `just` take Python from .python-version, in CI too. A workflow must not pick another one, except the
-    # clean-install matrix. UV_PYTHON would override the file.
+    # clean-install matrix. The justfile exports the version as UV_PYTHON, so a UV_PYTHON in the shell cannot win.
     version = (ROOT / ".python-version").read_text().strip()
     assert re.fullmatch(r"[0-9]+\.[0-9]+", version), f".python-version holds {version!r}, not a major.minor version"
-    assert re.search(r'^python := trim\(read\("\.python-version"\)\)$', (ROOT / "justfile").read_text(), re.MULTILINE)
+    justfile = (ROOT / "justfile").read_text()
+    assert re.search(r'^python := trim\(read\("\.python-version"\)\)$', justfile, re.MULTILINE)
+    assert re.search(r"^export UV_PYTHON := python$", justfile, re.MULTILINE)
     for name, text in _workflow_texts().items():
         if name not in SETUP_PYTHON_WORKFLOWS:
             assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"

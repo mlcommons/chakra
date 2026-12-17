@@ -19,7 +19,7 @@ If you only want to use Chakra, read the [User Guide](../USER_GUIDE.md).
 | Tool | Needed for | Install on macOS |
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | Python, the virtual environment, the dependencies | `brew install uv` |
-| [just](https://just.systems/) | The recipes | `brew install just` |
+| [just](https://just.systems/) 1.38 or later | The recipes. | `brew install just` |
 | [Docker](https://docs.docker.com/get-started/get-docker/) | `just act` and `just ci-github-lint` | Docker Desktop or OrbStack |
 | [act](https://nektosact.com/) | `just act` only | `brew install act` |
 
@@ -73,7 +73,6 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just wheel-check` | Builds the wheel from a clean copy and installs it (not editable) in a new temporary virtual environment. Checks the wheel files, imports the protobuf modules with two protobuf versions, and starts the commands. Then it builds a wheel at a test tag `v1.2.3` in a temporary git repository. It checks that the wheel name is `mlc_chakra-1.2.3-py3-none-any.whl` and that the metadata says `Version: 1.2.3`. It also checks that `import chakra` works from that wheel in a new virtual environment. The other checks use the editable install. | - |
 | `just clean-install` | Builds the package, installs it in a new virtual environment, and runs the tools on sample traces. It runs the import check and the trace tools twice: with the newest protobuf, and with the lowest protobuf that `pyproject.toml` allows. Add a Python version, for example `just clean-install 3.13`. It is not part of the gate. | `clean_install_tests.yml`, once for each Python version |
 | `just lock-check` | Checks that `uv.lock` matches `pyproject.toml`. It fails when they differ. `uv run` and `uv sync` would change an old `uv.lock` without a warning. | - |
-| `just requirements-dev` | Writes the deprecated `requirements-dev.txt` from the dev group in `uv.lock`, for people who still install the tools with pip. Run it after `uv lock`. It is not part of the gate. | - |
 | `just gate` | Runs all the checks above. | `dev_gate.yml`, which is not a required check |
 | `just act` | Runs one workflow in Docker. Add a file name from `.github/workflows/`. The default is `python_lint.yml`. | - |
 | `just ci-github-lint` | Lints the workflow files with actionlint in Docker. It is not part of the gate. | - |
@@ -82,10 +81,10 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 
 | Task | How |
 |---|---|
-| Change a `.proto` file | Run `just gen-proto`, then commit the changed `*_pb2.py` and `*_pb2.pyi` files. Without `just`, run `scripts/gen_proto.sh`. CI fails when you forget. |
+| Change a `.proto` file | Run `just gen-proto`, then commit the changed `*_pb2.py` and `*_pb2.pyi` files. CI fails when you forget. |
 | Add a runtime dependency | Add it to `dependencies` in `pyproject.toml`. Run `uv lock`, and commit `uv.lock`. |
-| Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml`. Run `uv lock` and then `just requirements-dev`, and commit `uv.lock` and `requirements-dev.txt`. |
-| Review a Dependabot pull request for a development tool | Dependabot changes the pins in `pyproject.toml` and `uv.lock`. `requirements-dev.txt` is deprecated and generated from `uv.lock`. To bring it up to date, run `just requirements-dev` on that branch and push the result. |
+| Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml`. Run `uv lock`, and commit `uv.lock`. |
+| Review a Dependabot pull request for a development tool | Dependabot changes the pins in `pyproject.toml` and `uv.lock` together. `just lock-check` fails when the two files differ. |
 | Fix a conflict in `uv.lock` | Do not merge it by hand. Take the file from `main`, for example with `git checkout origin/main -- uv.lock`. Then run `uv lock`. |
 | Read a host trace in Python | Use `HostTrace.from_file` in `src/host_trace/trace.py`. `chakra_trace_link` and `chakra_converter` both use it. |
 | Support a new PyTorch trace format | Add an entry to `FORMAT_CHANGES` in `src/host_trace/versions.py`: the version, the PyTorch release and the keys that each node gains. A new schema number without a format change needs no change. |
@@ -133,7 +132,7 @@ Shell scripts live in `scripts/`. `just lint-scripts` checks them with shellchec
 
 ## Python version
 
-The `.python-version` file holds Python 3.11, the version that CI uses. `uv` and `just` read it, and `uv` installs that Python for you. You do not need `--python` when you run `uv` yourself in this folder.
+The `.python-version` file holds Python 3.11, the version that CI uses. `uv` and `just` read it, and `uv` installs that Python for you. `just` exports it as `UV_PYTHON`, so a `UV_PYTHON` in your shell does not change it. You do not need `--python` when you run `uv` yourself in this folder.
 
 pyenv, mise and asdf also read `.python-version`, so in this folder they select Python 3.11 too.
 
