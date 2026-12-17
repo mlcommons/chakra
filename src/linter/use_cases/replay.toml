@@ -40,10 +40,10 @@ rules = [
     "STO005", # warning: sto-unknown-op
     "STO012", # warning: sto-data-op-undefined
     "OPS003", # error: op-schema-no-cpu
-    "OPS005", # error: op-schema-most-missing
+    "OPS005", # error: op-schema-all-missing
     "OPS006", # warning: op-schema-no-cpu-synthetic
     "OPS007", # error: io-malformed
-    "OPS010", # error: io-cpu-missing-most
+    "OPS010", # error: io-cpu-missing-all
 ]
 
 [review]

@@ -76,20 +76,19 @@ def spec(kinds: tuple, parented: tuple, captured: bool) -> dict:  # noqa: C901
         if i in schema:
             units.append(i)
         elif i not in parents_of_cpu and not skip(KINDS[kind[i]][2]):
-            units.append(i)
             missing.append(i)
     found: dict = {}
     if missing:
-        # OPS005 takes the place of OPS001 when most replay units lack a schema
-        found["OPS005" if len(missing) / len(units) > 0.5 else "OPS001"] = (len(missing), len(units))
+        # OPS005 takes the place of OPS001 when no replay unit carries a schema
+        found["OPS001" if units else "OPS005"] = (len(missing), len(units) + len(missing))
     elif not units:
         comp = [i for i in ids if KINDS[kind[i]] is not None]
         # OPS006 takes the place of OPS003 in a synthetic trace
         found["OPS003" if captured else "OPS006"] = (len(comp), len([i for i in comp if KINDS[kind[i]][1]]))
     for rule in ("OPS007", "OPS008", "OPS009"):
-        count = sum(1 for i in units if i in schema and KINDS[kind[i]][5] == rule)
-        # OPS010 takes the place of OPS009 when most replay units record no I/O
-        if rule == "OPS009" and count / max(len(units), 1) > 0.5:
+        count = sum(1 for i in units if KINDS[kind[i]][5] == rule)
+        # OPS010 takes the place of OPS009 when every replay unit records no I/O
+        if rule == "OPS009" and count == len(units):
             rule = "OPS010"
         if count:
             found[rule] = (count, len(units))
@@ -141,7 +140,7 @@ def test_io_checks_cover_only_the_outermost_schema_node() -> None:
 
 
 def test_ops001_reports_one_hit_per_operator_family_with_first_node() -> None:
-    # Most units have a schema, so the gap is partial and OPS001 applies
+    # Some units have a schema, so the gap is partial and OPS001 applies
     hits, _ = run(
         ReplayRules(),
         [
@@ -209,18 +208,36 @@ def unit(node_id: int, schema: str = SCHEMA, io: dict | None = OK_IO) -> object:
     return built
 
 
-def test_one_schema_among_many_unreplayable_operators_does_not_pass_as_a_warning() -> None:
-    nodes = [unit(1)] + [node(i, name="aten::relu", is_cpu_op=True) for i in range(2, 12)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS005"}
-    nodes = [unit(i) for i in range(1, 10)] + [node(10, name="aten::relu", is_cpu_op=True)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS001"}
+def fired(nodes: list) -> set[str]:
+    """Return the rules that fire on the nodes; the scope note carries no verdict."""
+    return {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"}
 
 
-def test_most_replay_units_without_io_is_an_error_a_minority_a_warning() -> None:
-    nodes = [unit(i, io=None) for i in range(1, 8)] + [unit(8), unit(9)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS010"}
-    nodes = [unit(1, io=None)] + [unit(i) for i in range(2, 8)]
-    assert {h.rule for h in run(ReplayRules(), nodes)[0]} - {"OPS011"} == {"OPS009"}
+def bare(first_id: int, count: int) -> list:
+    """Build childless CPU nodes with no op_schema and no exempt name."""
+    return [node(i, name="aten::relu", is_cpu_op=True) for i in range(first_id, first_id + count)]
+
+
+def test_any_unit_with_a_schema_keeps_missing_schemas_a_warning() -> None:
+    # One unit among a hundred bare leaves still runs, so no share of the trace decides
+    assert fired([unit(1), *bare(2, 100)]) == {"OPS001"}
+
+
+def test_no_unit_with_a_schema_is_an_error() -> None:
+    assert fired(bare(1, 3)) == {"OPS005"}
+
+
+def test_any_unit_that_records_io_keeps_missing_io_a_warning() -> None:
+    assert fired([*(unit(i, io=None) for i in range(1, 100)), unit(100)]) == {"OPS009"}
+
+
+def test_every_unit_without_io_is_an_error() -> None:
+    assert fired([unit(i, io=None) for i in range(1, 4)]) == {"OPS010"}
+
+
+def test_leaves_without_a_schema_do_not_dilute_the_io_verdict() -> None:
+    # Every unit lacks I/O, so replay builds nothing, however many leaves lack a schema
+    assert fired([*(unit(i, io=None) for i in range(1, 4)), *bare(4, 3)]) == {"OPS001", "OPS010"}
 
 
 def test_idle_compute_node_with_converter_empty_io_is_flagged() -> None:
@@ -247,18 +264,16 @@ def scoped_leaf(node_id: int, scope: int | None, name: str = "data_load") -> obj
     return node(node_id, name=name, is_cpu_op=True, op_schema="", **extra)
 
 
-def test_user_scope_labels_never_make_replay_unsuitable() -> None:
-    # Five labels beside two schema units would give OPS005 without the scope check
+def test_user_scope_labels_are_never_missing_operators() -> None:
+    # Five labels beside two schema units would give OPS001 without the scope check
     labels = [scoped_leaf(i, 7, f"label_{i}") for i in range(3, 8)]
-    hits, _ = run(ReplayRules(), [unit(1), unit(2), *labels])
-    assert {h.rule for h in hits} - {"OPS011"} == set()
+    assert fired([unit(1), unit(2), *labels]) == set()
 
 
 def test_other_scopes_and_unscoped_leaves_still_count() -> None:
     for scope in (0, 1, 8, 12, None):
         leaves = [scoped_leaf(i, scope, f"op_{i}") for i in range(3, 8)]
-        hits, _ = run(ReplayRules(), [unit(1), unit(2), *leaves])
-        assert {h.rule for h in hits} - {"OPS011"} == {"OPS005"}, scope
+        assert fired([unit(1), unit(2), *leaves]) == {"OPS001"}, scope
 
 
 def test_leaf_scope_note_counts_every_scope() -> None:

@@ -57,10 +57,6 @@ def scope_label(scope: int | None) -> str:
     return f"{scope} ({SCOPE_NAMES.get(scope, 'unknown')})"
 
 
-# Share of replay units above which a defect leaves replay with too little to run
-UNREPLAYABLE_RATIO = 0.5
-
-
 def op_family(name: str) -> str:
     """
     Name the group of a kernel or operator: the part before any tag.
@@ -214,13 +210,13 @@ class ReplayRules(RuleFamily):
     """Operator schemas, recorded I/O, and idle compute nodes."""
 
     # Rule IDs; each names the `@rule` that declares it
-    OPS001 = "OPS001"  # CPU operators without op_schema
+    OPS001 = "OPS001"  # some CPU operators lack op_schema, others have it
     OPS002 = "OPS002"  # GPU kernels without op_schema
     OPS003 = "OPS003"  # no replayable CPU operators
     OPS004 = "OPS004"  # compute nodes without I/O or duration
     OPS005 = "OPS005"  # every CPU operator lacks op_schema
     OPS006 = "OPS006"  # no replayable CPU operators, synthetic trace
-    OPS010 = "OPS010"  # most replay units record no I/O
+    OPS010 = "OPS010"  # every replay unit lacks the I/O its op_schema expects
     OPS011 = "OPS011"  # childless CPU nodes without op_schema, by scope
 
     prefix = "OPS"
@@ -255,7 +251,7 @@ class ReplayRules(RuleFamily):
         self.idle: set[int] = set()  # compute nodes with neither I/O nor duration
         self.parents: set[int] = set()  # nodes that parent a node
         self.type_ids = SampleMap()  # sample node IDs per node type
-        # Set by resolve(): replay units, those lacking a schema, and their names
+        # Set by resolve(): schema units plus leaves lacking a schema, those leaves, and their names
         self.replayable = 0
         self.missing_ops = 0
         self.op_families = FamilyTally()
@@ -296,8 +292,13 @@ class ReplayRules(RuleFamily):
         if no_io(node.inputs.values) and no_io(node.outputs.values) and node.duration_micros == 0:
             self.idle.add(node_id)
 
+    @property
+    def schema_units(self) -> int:
+        """Count the replay units: the outermost CPU nodes that carry an op_schema."""
+        return self.replayable - self.missing_ops
+
     def resolve(self, index: TraceIndex) -> None:
-        """Find the replay units: outermost CPU nodes with a schema, or leaves."""
+        """Find the replay units (outermost CPU nodes with a schema) and the leaves that lack one."""
         if self._resolved:
             return
         self._resolved = True
@@ -383,20 +384,22 @@ class ReplayRules(RuleFamily):
         severity=WARNING,
         message="CPU operators named {family} have no op_schema; replay cannot call them",
         description=(
-            "A minority of the CPU operators have no op_schema (the PyTorch operator signature that replay calls), "
-            "while most do. A replay unit is the outermost CPU node with an op_schema, run with its whole "
-            "subtree. A node without an op_schema that has children acts as a wrapper, and replay moves to "
-            "its children. A childless node without an op_schema, outside any replay unit, not of scope 7 "
+            "Some CPU operators have no op_schema (the PyTorch operator signature that replay calls), while at "
+            "least one replay unit has one. A replay unit is the outermost CPU node with an op_schema, run with "
+            "its whole subtree. A node without an op_schema that has children acts as a wrapper, and replay moves "
+            "to its children. A childless node without an op_schema, outside any replay unit, not of scope 7 "
             "(a user label from record_function) and not matching an exempt pattern, has nothing to call. "
+            "The replay tool takes such a node for a label and skips it without an error, so replay omits any "
+            "work the node stands for, and a reviewer decides whether it stands for work. "
             "The report holds one finding per operator family, the name "
             "group derived from the node name (namespace, else leading words), so new operators appear "
-            "without a rule change. OPS005 covers a trace where most replay units lack an op_schema."
+            "without a rule change. OPS005 covers a trace where no replay unit has an op_schema."
         ),
         exempt=EXEMPT_ANNOTATIONS,
     )
     def missing_schema(self, index: TraceIndex) -> list[Hit]:
-        """Report CPU leaves without op_schema while most replay units have one."""
-        if not self.missing_ops or self.missing_ops / self.replayable > UNREPLAYABLE_RATIO:
+        """Report CPU leaves without op_schema while some replay unit has one."""
+        if not self.missing_ops or not self.schema_units:
             return []
         return self.schema_hits(self.OPS001)
 
@@ -429,7 +432,7 @@ class ReplayRules(RuleFamily):
         """Report replay units that break one I/O rule."""
         if not self.io_hits[rule_id]:
             return []
-        values = {"count": self.io_hits[rule_id], "total": self.replayable}
+        values = {"count": self.io_hits[rule_id], "total": self.schema_units}
         return [Hit(rule_id, self.io_ids.get(rule_id, []), values, COMP_NODE)]
 
     @rule(
@@ -467,40 +470,36 @@ class ReplayRules(RuleFamily):
         severity=WARNING,
         message="CPU operators with op_schema but no I/O",
         description=(
-            "A minority of the replay units have an op_schema that expects arguments, but record no inputs "
-            "and no outputs. Replay has no tensors to pass, so a reviewer confirms whether the operator "
-            "needs tensors. OPS010 covers a trace where most replay units record none."
+            "Some replay units have an op_schema that expects arguments, but record no inputs and no "
+            "outputs, while at least one unit does not. Replay has no tensors to pass, so a reviewer "
+            "confirms whether the operator needs tensors. OPS010 covers a trace where every replay unit "
+            "records none."
         ),
     )
     def missing_io(self, index: TraceIndex) -> list[Hit]:
-        """Report operators that need arguments but recorded none, while most record some."""
-        if self.io_hits["OPS009"] / max(self.replayable, 1) > UNREPLAYABLE_RATIO:
+        """Report operators that need arguments but recorded none, unless every replay unit did the same."""
+        if self.io_hits["OPS009"] == self.schema_units:
             return []
         return self.io_hit("OPS009")
 
     @rule(
         OPS010,
-        name="io-cpu-missing-most",
+        name="io-cpu-missing-all",
         severity=ERROR,
-        message="CPU operators with op_schema but no I/O; most replay units record none",
+        message="CPU operators with op_schema but no I/O; every replay unit records none",
         description=(
-            "More than half of the replay units have an op_schema that expects arguments, but record no "
-            "inputs and no outputs. Replay cannot reconstruct the arguments of most of the trace. OPS009 "
-            "covers a trace where only a minority record none."
+            "Every replay unit has an op_schema that expects arguments, but records no inputs and no "
+            "outputs. Replay cannot reconstruct the arguments of any operator in the trace. OPS009 covers "
+            "a trace where at least one replay unit does not."
         ),
     )
-    def missing_io_most(self, index: TraceIndex) -> list[Hit]:
-        """Report operators that recorded no arguments when most replay units did the same."""
-        if self.io_hits["OPS009"] / max(self.replayable, 1) <= UNREPLAYABLE_RATIO:
+    def missing_io_everywhere(self, index: TraceIndex) -> list[Hit]:
+        """Report operators that recorded no arguments when every replay unit did the same."""
+        count = self.io_hits["OPS009"]
+        if not count or count != self.schema_units:
             return []
-        return [
-            Hit(
-                self.OPS010,
-                self.io_ids.get("OPS009", []),
-                {"count": self.io_hits["OPS009"], "total": self.replayable},
-                COMP_NODE,
-            )
-        ]
+        values = {"count": count, "total": self.schema_units}
+        return [Hit(self.OPS010, self.io_ids.get("OPS009", []), values, COMP_NODE)]
 
     @rule(
         OPS004,
@@ -529,18 +528,20 @@ class ReplayRules(RuleFamily):
 
     @rule(
         OPS005,
-        name="op-schema-most-missing",
+        name="op-schema-all-missing",
         severity=ERROR,
-        message="CPU operators named {family} have no op_schema; most replay units lack one",
+        message="CPU operators named {family} have no op_schema; no replay unit has one",
         description=(
-            "More than half of the replay units (CPU nodes that replay would call) have no op_schema (the "
-            "PyTorch operator signature), so replay cannot map most of the trace to PyTorch calls. OPS001 "
-            "covers a trace where only a minority lack one. The report holds one finding per operator family."
+            "No CPU node has an op_schema (the PyTorch operator signature), so replay cannot map any part of "
+            "the trace to PyTorch calls and has nothing to run. The report lists the childless CPU nodes "
+            "that lack one, outside the exempt patterns and not of scope 7. OPS001 covers a trace where at "
+            "least one replay unit has an op_schema. OPS003 covers a trace that also lacks such nodes. The "
+            "report holds one finding per operator family."
         ),
     )
     def missing_schema_everywhere(self, index: TraceIndex) -> list[Hit]:
-        """Report CPU leaves without op_schema when most replay units lack one."""
-        if not self.missing_ops or self.missing_ops / self.replayable <= UNREPLAYABLE_RATIO:
+        """Report CPU leaves without op_schema when no replay unit has one."""
+        if not self.missing_ops or self.schema_units:
             return []
         return self.schema_hits(self.OPS005)
 
