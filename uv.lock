@@ -1091,6 +1091,15 @@ wheels = [
 ]
 
 [[package]]
+name = "markdown"
+version = "3.11.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/32/0b4d0297064244f04af4331b65de16237cc3cce07474171ee14222a28981/markdown-3.11.2.tar.gz", hash = "sha256:87bf5d90f2d2882e2c02fcda182c2800456b985bff38913867c49706481514b0", size = 491445, upload-time = "2026-10-19T19:41:42.687Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/66/bcab3b677b71ad286b4e607e3427499537c76e13ad2e22584ba7a7d9882c/markdown-3.11.2-py3-none-any.whl", hash = "sha256:f80390747a2a0ff2ba54da074ce4f862f72a6685f608cd2637b646a6d83993f5", size = 114266, upload-time = "2026-10-19T19:41:41.244Z" },
+]
+
+[[package]]
 name = "markdown-it-py"
 version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1265,6 +1274,7 @@ name = "mlc-chakra"
 source = { editable = "." }
 dependencies = [
     { name = "graphviz" },
+    { name = "markdown" },
     { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "protobuf" },
@@ -1275,16 +1285,19 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "build" },
+    { name = "markdown" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "twine" },
+    { name = "types-markdown" },
     { name = "vulture" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "graphviz" },
+    { name = "markdown" },
     { name = "networkx", specifier = "!=3.6.0" },
     { name = "protobuf", specifier = ">=6.31.1,<8" },
     { name = "pydot" },
@@ -1294,10 +1307,12 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "build", specifier = "==1.6.1" },
+    { name = "markdown", specifier = "==3.11.2" },
     { name = "pyright", specifier = "==1.1.414" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "ruff", specifier = "==0.17.7" },
     { name = "twine", specifier = "==7.0.0" },
+    { name = "types-markdown", specifier = "==3.11.4.20261206" },
     { name = "vulture", specifier = "==2.16" },
 ]
 
@@ -2649,6 +2664,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/92/3c/58f808a359700f39a967dffede33efeac809262c03303fa3eec6afff8f49/twine-7.0.0.tar.gz", hash = "sha256:85cdb29c518efef867360ae4acd4b0dfd61c8654a22fca08e6f8539f05022177", size = 215032, upload-time = "2026-07-27T15:59:00.825Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/96/08/ddcdc06225eaad6de0e48e1002b06d919dbde20582d0662c7af51308e5d6/twine-7.0.0-py3-none-any.whl", hash = "sha256:b854164df26db268af05f49aa5c0344b10e27a494343ff05b1e0bad3b135f5a7", size = 43204, upload-time = "2026-07-27T15:58:59.26Z" },
+]
+
+[[package]]
+name = "types-markdown"
+version = "3.11.4.20261206"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/ba/1f34cd827182d99ba58710a2118bac40f44e48c87344c589e7e6ec7f0c82/types_markdown-3.11.4.20261206.tar.gz", hash = "sha256:bcc495296258736fc66ade3b55cc1791ab8234d3de8272524c252814722c52bc", size = 21210, upload-time = "2026-12-06T09:35:40.235Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3f/db/ab7480ff2245b77db39f681d7da2599f3d8e1fcf05ddf91fb5bfb08792ec/types_markdown-3.11.4.20261206-py3-none-any.whl", hash = "sha256:b876ec199dfa6625f81de9169467c09a1dbd74608ab258bf6d3f4ad6deab7e20", size = 26534, upload-time = "2026-12-06T09:35:39.454Z" },
 ]
 
 [[package]]

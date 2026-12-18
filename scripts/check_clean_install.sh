@@ -5,7 +5,7 @@
 # Steps:
 #   1. build the sdist and the wheel from it, and install the wheel in a fresh venv
 #      check that chakra.version.__version__ is the version setuptools-scm works out for this checkout
-#   2. run all six tools with --help (exit code 0)
+#   2. run all seven tools with --help (exit code 0)
 #   3. import the generated protobuf modules in a fresh interpreter
 #   4. run chakra_trace_link, chakra_converter and chakra_jsonizer on the simple_onerank fixture
 #      (traces collected on a GPU)
@@ -30,6 +30,7 @@ TOOLS=(
     chakra_converter
     chakra_generator
     chakra_jsonizer
+    chakra_linter
     chakra_timeline_visualizer
     chakra_trace_link
     chakra_visualizer
@@ -231,6 +232,14 @@ while decodeMessage(et, node):
 assert nodes > 0, "the .et file contains 0 nodes"
 print(f"ok: .et decodes, {nodes} nodes")
 EOF
+
+    # The linter grades the file the converter wrote; exit 0 means suitable or review for the use case.
+    local use_case
+    for use_case in replay simulator analysis; do
+        step "[${set}, ${pass} protobuf] chakra_linter --use-case ${use_case}"
+        run_logged "${set}_${pass}_linter_${use_case}" "${BIN}/chakra_linter" \
+            --cli-color never --use-case "${use_case}" "${et_out}"
+    done
 
     # The jsonizer is the only tool that uses google.protobuf.json_format.
     step "[${set}, ${pass} protobuf] chakra_jsonizer"

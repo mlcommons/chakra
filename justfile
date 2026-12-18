@@ -23,6 +23,27 @@ lint:
     uv run ruff check .
     uv run vulture src/ tests/
 
+# Add a defect rule stub to a linter family, for example `just new-rule DAG dag-unnamed-node COMP_NODE`
+[positional-arguments]
+new-rule *args:
+    uv run python -m chakra.src.linter.new_rule "$@"
+
+# Grade traces from a source checkout, for example `just linter traces/ --use-case replay`
+# no-cd keeps relative trace paths relative to the caller's folder
+[no-cd]
+[positional-arguments]
+linter *args:
+    uv run chakra_linter "$@"
+
+# Unit tests of the trace linter only. Add pytest options after the name, for example `just test-linter -k gate`
+[positional-arguments]
+test-linter *args:
+    CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests/linter "$@"
+
+# The linter tests on the newest Python, where a deep-nesting guard matters. CI runs it.
+test-linter-newest:
+    UV_PYTHON=3.14 CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests/linter
+
 # Lint the shell scripts in scripts/ with shellcheck
 lint-scripts:
     uvx --from shellcheck-py==0.11.0.1 shellcheck scripts/*.sh
@@ -40,7 +61,7 @@ test *args:
 
 # The slow tests build the package and run gen_proto. They need a network.
 test-slow:
-    CHAKRA_TEST_SLOW=1 uv run python -m pytest tests/test_tooling.py tests/test_scripts.py -k "test_editable_install_builds_and_imports or test_wheel_check_catches_a_file_that_is_missing_from_the_wheel or test_wheel_check_catches_a_version_that_does_not_come_from_the_tag or test_gen_proto_check_catches_a_proto_change_without_the_generated_files or test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track"
+    CHAKRA_TEST_SLOW=1 uv run python -m pytest tests/test_tooling.py tests/test_scripts.py -k "test_editable_install_builds_and_imports or test_wheel_check_catches_a_file_that_is_missing_from_the_wheel or test_wheel_check_catches_a_wheel_without_the_linter_use_case_files or test_wheel_check_catches_a_version_that_does_not_come_from_the_tag or test_gen_proto_check_catches_a_proto_change_without_the_generated_files or test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track"
 
 # It imports the generated modules with the newest protobuf, then with the lowest one that pyproject.toml allows.
 # The CI "Protobuf Gencode/Runtime Smoke Test"

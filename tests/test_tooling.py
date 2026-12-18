@@ -252,7 +252,7 @@ def test_lint_recipe_checks_formatting() -> None:
 # The workflows that run our own commands. They call `just`, so CI runs what the contributor runs.
 JUST_WORKFLOWS = {
     "python_lint.yml": ("python-lint", {"lint", "types"}),
-    "python_tests.yml": ("python-tests", {"proto-check", "test", "proto-smoke"}),
+    "python_tests.yml": ("python-tests", {"proto-check", "test", "proto-smoke", "test-linter-newest"}),
     "clean_install_tests.yml": ("clean-install", {"clean-install"}),
     "dev_gate.yml": ("dev-gate", {"gate"}),  # not a required check (#263)
 }

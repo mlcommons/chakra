@@ -25,6 +25,11 @@ To use `venv` and `pip` instead of [uv](https://docs.astral.sh/uv/), see the [Us
 
 The [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
 
+## Tools
+
+- `chakra_linter` grades a finished trace for replay, simulation and analysis. See the [linter guide](src/linter/README.md).
+- The [user guide](USER_GUIDE.md) describes the other tools.
+
 ## Development
 
 Set up with [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/):

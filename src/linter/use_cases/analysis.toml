@@ -1,0 +1,91 @@
+# Use case analysis: how this consumer reads a rule finding.
+#
+# [suitable].rules: rules that must stay clean. Error gives NOT SUITABLE; warning, REVIEW.
+# [review].rules: rules a person should look at. Error or warning gives REVIEW.
+# [severity]: rule ID = severity (error, warning, info, pass) for this use case only.
+# [rules.<selector>]: rule settings for runs of this use case, as --set does.
+#   Fields: enabled, severity, message, exempt. A required rule cannot be changed.
+#   A --set option on the command line wins over this table.
+# A rule listed in no section is ignored. A rule in two sections is rejected.
+# The exit code is 1 when this use case grades the trace NOT SUITABLE.
+
+id = "SUI003"
+name = "Analysis"
+description = '''
+Suitability (analysis) for Analysis: studying the timing and structure of a captured run.
+Analysis predicts and executes nothing; it reads the measured timing and the graph structure of a run that already happened, to show where the time went.
+It requires nonzero durations, because it computes from the measured times. Absent timing (rule TIM001) gives NOT SUITABLE, because analysis has nothing to compute from.
+It also requires a device link, so that it can attribute time to kernels on the device.
+It also reads the capture metadata, the header block that describes the recording session (rules MET003-MET007): `pid` (process ID of the captured program) ties the capture to its source process; `time` (wall-clock date and time) places the capture in time; `start_ts` and `finish_ts` (capture window in microseconds on the profiler clock) give the capture duration, and `finish_ts` must not precede `start_ts`.
+Missing metadata lowers the analysis verdict to REVIEW.
+It reads the communication, storage and attribute findings as review items, because a defect there limits how analysis attributes time to an operation; peer ranks (COM005, COM006) do not, so they are not listed.
+Replay and the simulator do not use the capture metadata.
+It does not need an `op_schema`.
+The verdict is the worst analysis verdict among the rules that fired; the report lists which rules caused it.
+'''
+
+[suitable]
+rules = [
+    "MET011", # error: schema-unknown-type
+    "MET014", # info: meta-no-capture-evidence
+    "DAG001", # error: dag-duplicate-node
+    "DAG002", # error: dag-dangling-dep
+    "DAG003", # error: dag-self-dep
+    "DAG004", # error: dag-duplicate-dep
+    "DAG005", # error: dag-cycle
+    "DAG006", # error: dag-mixed-cycle
+    "KIN001", # warning: kineto-no-stream
+    "KIN004", # warning: kineto-no-stream-attr
+    "TIM001", # warning: timing-absent
+]
+
+[review]
+rules = [
+    "MET001", # info: meta-missing-version
+    "MET002", # warning: meta-missing-pytorch-schema
+    "MET003", # warning: meta-missing-pid
+    "MET004", # warning: meta-missing-time
+    "MET005", # warning: meta-missing-start-ts
+    "MET006", # warning: meta-missing-finish-ts
+    "MET007", # warning: meta-time-order
+    "MET008", # warning: meta-unsupported-pytorch-schema
+    "KIN002", # warning: kineto-orphan
+    "KIN003", # warning: kineto-multi-parent
+    "TIM002", # warning: timing-partial
+    "TIM003", # warning: synthetic-timing-unknown
+    "TIM004", # warning: start-time-missing
+    "TIM005", # warning: start-before-dependency
+    "TIM006", # warning: duration-implausible
+    "COM001", # error: comm-no-device-data
+    "COM002", # error: comm-missing-type
+    "COM003", # error: comm-missing-size
+    "COM004", # warning: comm-missing-pg-name
+    "COM007", # warning: comm-zero-size
+    "COM008", # error: comm-unknown-type
+    "COM010", # error: comm-negative-size
+    "COM011", # warning: comm-implausible-size
+    "COM012", # error: comm-negative-peer
+    "STO001", # error: sto-missing-info
+    "STO002", # error: sto-payload-mismatch
+    "STO003", # error: sto-unknown-level
+    "STO004", # error: sto-detail-mismatch
+    "STO005", # warning: sto-unknown-op
+    "STO006", # warning: sto-open-no-path
+    "STO007", # warning: sto-zero-size
+    "STO008", # warning: sto-block-no-device
+    "STO009", # warning: sto-block-zero-sectors
+    "STO010", # error: sto-block-unknown-event
+    "STO011", # warning: sto-page-zero-pages
+    "STO012", # warning: sto-data-op-undefined
+    "ATT001", # warning: attr-missing-converter
+    "ATT002", # warning: attr-unexpected-type
+    "ATT003", # warning: attr-invalid-id
+    "ATT004", # warning: attr-invalid-scope
+    "ATT005", # warning: attr-backward-link
+]
+
+[severity]
+MET014 = "error" # analysis reads measured data, which a generated trace lacks
+KIN001 = "error" # a device link is required
+KIN004 = "error" # without streams the device links are lost
+TIM001 = "error" # no durations leave nothing to analyze

@@ -1,0 +1,75 @@
+# Use case simulator: how this consumer reads a rule finding.
+#
+# [suitable].rules: rules that must stay clean. Error gives NOT SUITABLE; warning, REVIEW.
+# [review].rules: rules a person should look at. Error or warning gives REVIEW.
+# [severity]: rule ID = severity (error, warning, info, pass) for this use case only.
+# [rules.<selector>]: rule settings for runs of this use case, as --set does.
+#   Fields: enabled, severity, message, exempt. A required rule cannot be changed.
+#   A --set option on the command line wins over this table.
+# A rule listed in no section is ignored. A rule in two sections is rejected.
+# The exit code is 1 when this use case grades the trace NOT SUITABLE.
+
+id = "SUI002"
+name = "Simulator"
+description = '''
+Suitability (simulator) for Simulator: modeling execution time from the graph.
+The simulator does not run any operator; it predicts the run time, possibly for different hardware or a different configuration, from the structure of the graph and the cost of each node.
+It requires communication attributes (type and size; groups are advised) to model collectives and point-to-point transfers.
+It also requires a duration or an I/O size for each compute node, so that the simulator can assign a cost to every node.
+It does not need an `op_schema` or a device link.
+Peer ranks (rules COM005 and COM006) are review items: the PyTorch converter writes no `comm_src` or `comm_dst`, so a converted trace with sends or receives would otherwise never pass. A negative peer rank (COM012) stays NOT SUITABLE.
+It reads the attribute types (rule ATT002), because a mistyped `stream`, `comm_type` or `comm_size` reads as a default value and skews the cost.
+Synthetic traces skip the timing and Kineto checks, so they favor the simulator.
+A synthetic trace whose every duration is zero (rule TIM003) needs review, as no node then carries a modeled cost.
+A cycle that needs both `ctrl_deps` and `data_deps` (rule DAG006) is NOT SUITABLE, as a scheduler that waits on both fields deadlocks.
+The verdict is the worst simulator verdict among the rules that fired; the report lists which rules caused it.
+'''
+
+[suitable]
+rules = [
+    "MET011", # error: schema-unknown-type
+    "DAG001", # error: dag-duplicate-node
+    "DAG002", # error: dag-dangling-dep
+    "DAG003", # error: dag-self-dep
+    "DAG004", # error: dag-duplicate-dep
+    "DAG005", # error: dag-cycle
+    "DAG006", # error: dag-mixed-cycle
+    "COM001", # error: comm-no-device-data
+    "COM002", # error: comm-missing-type
+    "COM003", # error: comm-missing-size
+    "COM007", # warning: comm-zero-size
+    "COM008", # error: comm-unknown-type
+    "COM010", # error: comm-negative-size
+    "COM011", # warning: comm-implausible-size
+    "COM012", # error: comm-negative-peer
+    "STO001", # error: sto-missing-info
+    "STO002", # error: sto-payload-mismatch
+    "STO003", # error: sto-unknown-level
+    "STO004", # error: sto-detail-mismatch
+    "STO005", # warning: sto-unknown-op
+    "STO012", # warning: sto-data-op-undefined
+    "OPS004", # error: compute-no-cost
+]
+
+[review]
+rules = [
+    "MET001", # info: meta-missing-version
+    "MET002", # warning: meta-missing-pytorch-schema
+    "MET008", # warning: meta-unsupported-pytorch-schema
+    "KIN001", # warning: kineto-no-stream
+    "KIN002", # warning: kineto-orphan
+    "KIN003", # warning: kineto-multi-parent
+    "KIN004", # warning: kineto-no-stream-attr
+    "TIM001", # warning: timing-absent
+    "TIM003", # warning: synthetic-timing-unknown
+    "TIM006", # warning: duration-implausible
+    "COM004", # warning: comm-missing-pg-name
+    "COM005", # error: comm-missing-src
+    "COM006", # error: comm-missing-dst
+    "STO006", # warning: sto-open-no-path
+    "STO007", # warning: sto-zero-size
+    "STO008", # warning: sto-block-no-device
+    "STO009", # warning: sto-block-zero-sectors
+    "STO011", # warning: sto-page-zero-pages
+    "ATT002", # warning: attr-unexpected-type
+]

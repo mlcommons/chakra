@@ -14,6 +14,7 @@ authors = [
 dependencies = [
     "protobuf>=6.31.1,<8", # not older than the committed gencode (scripts/gen_proto.sh)
     "graphviz",
+    "markdown", # the HTML report of the trace linter
     "networkx!=3.6.0", # 3.6.0 breaks DiGraph subclasses with extra __init__ args (hta CPGraph); fixed in 3.6.1
     "pydot",
     "traceinsight>=0.6.1,<1.0" # HolisticTraceAnalysis (HTA) which was renamed on PyPI; still imports as hta
@@ -34,6 +35,7 @@ Repository = "https://github.com/mlcommons/chakra.git"
 "chakra.src.generator" = "src/generator"
 "chakra.src.host_trace" = "src/host_trace"
 "chakra.src.jsonizer" = "src/jsonizer"
+"chakra.src.linter" = "src/linter"
 "chakra.src.third_party" = "src/third_party"
 "chakra.src.timeline_visualizer" = "src/timeline_visualizer"
 "chakra.src.trace_link" = "src/trace_link"
@@ -42,11 +44,14 @@ Repository = "https://github.com/mlcommons/chakra.git"
 [tool.setuptools.package-data]
 # setuptools<69 drops .pyi files that are not listed
 "chakra.schema.protobuf" = ["et_def.proto", "storage.proto", "et_def_pb2.pyi", "storage_pb2.pyi"]
+# Use case definitions the linter loads at run time
+"chakra.src.linter" = ["use_cases/*.toml"]
 
 [project.scripts]
 chakra_converter = "chakra.src.converter.converter:main"
 chakra_generator = "chakra.src.generator.generator:main"
 chakra_jsonizer = "chakra.src.jsonizer.jsonizer:main"
+chakra_linter = "chakra.src.linter.cli:main"
 chakra_timeline_visualizer = "chakra.src.timeline_visualizer.timeline_visualizer:main"
 chakra_trace_link = "chakra.src.trace_link.trace_link:main"
 chakra_visualizer = "chakra.src.visualizer.visualizer:main"
@@ -109,6 +114,8 @@ dev = [
     "pytest==9.2.0",
     "ruff==0.17.7",
     "vulture==2.16",
+    "markdown==3.11.2",
+    "types-Markdown==3.11.4.20261206",
     "build==1.6.1",
     "twine==7.0.0",
 ]

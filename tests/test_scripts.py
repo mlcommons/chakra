@@ -211,6 +211,27 @@ def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Pat
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
     reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
 )
+def test_wheel_check_catches_a_wheel_without_the_linter_use_case_files(tmp_path: Path) -> None:
+    # The use case files are package data. Without them the wheel lists no use case, and an editable install hides it.
+    copy = _copy_checkout(tmp_path / "copy")
+    pyproject = copy / "pyproject.toml"
+    package_data = '"chakra.src.linter" = ["use_cases/*.toml"]'
+    assert package_data in pyproject.read_text()
+    pyproject.write_text(pyproject.read_text().replace(package_data, '"chakra.src.linter" = []'))
+    manifest = copy / "MANIFEST.in"
+    manifest.write_text(manifest.read_text() + "global-exclude *.toml\n")
+    result = subprocess.run(
+        [str(copy / "scripts" / "wheel_check.sh")], capture_output=True, text=True, check=False, env=_clean_env()
+    )
+    assert result.returncode != 0
+    assert "use case" in result.stdout + result.stderr
+
+
+# Slow: builds the package. It needs uv and a network. Run it with CHAKRA_TEST_SLOW=1 (`just test-slow`).
+@pytest.mark.skipif(
+    os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
+    reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
+)
 def test_wheel_check_catches_a_version_that_does_not_come_from_the_tag(tmp_path: Path) -> None:
     # The first build compares the wheel with what setuptools-scm says, so a misread tag passes there. Here git
     # describe looks only for release-* tags. Only the build at the tag v1.2.3 sees the wrong version.
