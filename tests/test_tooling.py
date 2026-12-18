@@ -14,15 +14,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# These tests read files that other branches also change: requirements-dev.txt and the workflows.
-# `just test` sets CHAKRA_TOOLING_TESTS=1, so they run locally and in CI (python_tests.yml calls `just test`).
-# A plain `python -m pytest` skips them.
-COUPLED = pytest.mark.skipif(
-    os.environ.get("CHAKRA_TOOLING_TESTS") != "1",
-    reason="set CHAKRA_TOOLING_TESTS=1 (just test does) to check files that other branches change",
-)
-
-
 def _pyproject() -> dict:
     return tomllib.loads((ROOT / "pyproject.toml").read_text())
 
@@ -53,16 +44,6 @@ def _recipe_body(name: str) -> str:
 
 def _workflow_texts() -> dict[str, str]:
     return {p.name: p.read_text() for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))}
-
-
-def _requirements_dev() -> dict[str, str]:
-    pins = {}
-    for line in (ROOT / "requirements-dev.txt").read_text().splitlines():
-        line = line.split("#")[0].strip()
-        if line:
-            name, _, version = line.partition("==")
-            pins[name.lower()] = version
-    return pins
 
 
 def test_the_build_does_not_compile_the_proto_files() -> None:
@@ -141,44 +122,28 @@ def test_editable_install_builds_and_imports(tmp_path: Path) -> None:
     subprocess.run([str(python), "-c", check], check=True)
 
 
-@COUPLED
-def test_dev_group_pins_equal_requirements_dev() -> None:
-    # Until requirements-dev.txt is retired, the two lists must name the same tools at the same versions.
-    group = _pyproject()["dependency-groups"]["dev"]
-    pins = {}
-    for item in group:
-        name, _, version = item.partition("==")
-        pins[name.lower()] = version
-    assert pins == _requirements_dev()
-
-
 # It installs as USER_GUIDE.md says, with python3 and no uv (#236).
 SETUP_PYTHON_WORKFLOWS = {"install_timing.yml"}
 
 
-@COUPLED
-def test_uv_python_matches_ci_and_requires_python() -> None:
-    # `just` runs uv with this Python, in CI too. A workflow must not pick another one, except the clean-install matrix.
-    match = re.search(r'^export UV_PYTHON := "([0-9.]+)"', (ROOT / "justfile").read_text(), re.MULTILINE)
-    assert match is not None
-    version = match.group(1)
+def test_python_version_file_matches_ci_and_requires_python() -> None:
+    # uv and `just` take Python from .python-version, in CI too. A workflow must not pick another one, except the
+    # clean-install matrix. The justfile exports the version as UV_PYTHON, so a UV_PYTHON in the shell cannot win.
+    version = (ROOT / ".python-version").read_text().strip()
+    assert re.fullmatch(r"[0-9]+\.[0-9]+", version), f".python-version holds {version!r}, not a major.minor version"
+    justfile = (ROOT / "justfile").read_text()
+    assert re.search(r'^python := trim\(read\("\.python-version"\)\)$', justfile, re.MULTILINE)
+    assert re.search(r"^export UV_PYTHON := python$", justfile, re.MULTILINE)
     for name, text in _workflow_texts().items():
         if name not in SETUP_PYTHON_WORKFLOWS:
             assert "actions/setup-python" not in text, f"{name}: uv provides Python, not setup-python"
-        assert "UV_PYTHON" not in text, f"{name} overrides the Python of the justfile"
+        assert "UV_PYTHON" not in text, f"{name} overrides the Python of .python-version"
     matrix = re.search(r"python-version:\s*\[([^\]]*)\]", _workflow_texts()["clean_install_tests.yml"])
     assert matrix is not None
     assert f"'{version}'" in matrix.group(1)
     floor = re.search(r">=\s*([0-9.]+)", _pyproject()["project"]["requires-python"])
     assert floor is not None
     assert tuple(map(int, floor.group(1).split("."))) <= tuple(map(int, version.split(".")))
-
-
-def test_python_version_file_is_not_shipped_yet() -> None:
-    # pyenv, mise and asdf read a .python-version file. It would reach people who do not use uv, and could stop
-    # their `python` command. `just` pins Python with UV_PYTHON instead. Add the file when the pip setup is retired,
-    # and delete this test then.
-    assert not (ROOT / ".python-version").exists()
 
 
 def test_uv_installs_the_dev_group_by_default() -> None:
@@ -296,7 +261,6 @@ REQUIRED_CHECK_WORKFLOWS = set(JUST_WORKFLOWS) - {"dev_gate.yml"}  # their jobs 
 UNPINNED_WORKFLOWS = {"cla.yml"}
 
 
-@COUPLED
 def test_ci_calls_the_just_recipes_and_keeps_the_job_names() -> None:
     recipes = set(_recipes())
     texts = _workflow_texts()
@@ -315,7 +279,6 @@ def test_ci_calls_the_just_recipes_and_keeps_the_job_names() -> None:
         assert called == expected, f"{name} calls {called}, expected {expected}"
 
 
-@COUPLED
 def test_ci_installs_the_same_just_version_everywhere() -> None:
     versions = {
         v for text in _workflow_texts().values() for v in re.findall(r"uv tool install rust-just==([0-9.]+)", text)
@@ -323,7 +286,6 @@ def test_ci_installs_the_same_just_version_everywhere() -> None:
     assert len(versions) == 1, versions
 
 
-@COUPLED
 def test_actions_are_pinned_by_commit() -> None:
     # A tag can move. A commit cannot. The comment keeps the version readable, and Dependabot updates both.
     for name, text in _workflow_texts().items():
@@ -333,7 +295,6 @@ def test_actions_are_pinned_by_commit() -> None:
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}\s+# v\d+(\.\d+)*", line), f"{name}: {line}"
 
 
-@COUPLED
 def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
     for name, text in _workflow_texts().items():
         if name in UNPINNED_WORKFLOWS:
@@ -342,7 +303,6 @@ def test_workflows_limit_permissions_and_cancel_old_runs() -> None:
         assert re.search(r"^concurrency:", text, re.MULTILINE), f"{name} has no concurrency block"
 
 
-@COUPLED
 def test_required_check_workflows_also_run_on_a_push_to_main() -> None:
     # A run on main is the evidence that main passes (#241). A second merge must not cancel the run of the first one.
     for name in sorted(REQUIRED_CHECK_WORKFLOWS):
@@ -367,7 +327,6 @@ def _job(workflow: str, job: str) -> str:
     return match.group(1)
 
 
-@COUPLED
 def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
     # The gate waits for every required check. A workflow missing here could be the last to end and start nothing.
     texts = _workflow_texts()
@@ -390,7 +349,6 @@ def test_release_starts_when_a_workflow_of_the_required_checks_ends() -> None:
         assert condition in guard, f"the build job does not check {condition}"
 
 
-@COUPLED
 def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_checks() -> None:
     build = _job("release.yml", "build")
     assert 'PUSH: "false"' in build
@@ -400,7 +358,6 @@ def test_release_pushes_the_tag_only_after_the_files_built_from_it_passed_the_ch
     assert "persist-credentials: false" in build
 
 
-@COUPLED
 def test_release_publishes_with_trusted_publishing_only() -> None:
     # PyPI trusts release.yml in the environment pypi. Only the publish job can ask for a token, and no token is stored.
     text = _workflow_texts()["release.yml"]
@@ -412,7 +369,6 @@ def test_release_publishes_with_trusted_publishing_only() -> None:
     assert "secrets." not in text and "password" not in text
 
 
-@COUPLED
 def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> None:
     # MANIFEST.in takes paths out of what git tracks, and the rest is the package. A merge that changes only paths
     # outside it publishes nothing, so a new top-level path must be added to one of the two lists.
@@ -430,7 +386,6 @@ def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> N
     assert set(packaged.group(1).split()) == kept | {"MANIFEST.in"}
 
 
-@COUPLED
 def test_uv_workflows_refuse_a_stale_lock() -> None:
     for name in JUST_WORKFLOWS:
         assert re.search(r'^\s*UV_LOCKED:\s*"1"', _workflow_texts()[name], re.MULTILINE), name
@@ -492,12 +447,12 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
     assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
-    # A bare `uv python find` ignores UV_PYTHON. It also finds only an installed Python, and a CI runner has none.
-    install = 'uv python install "$UV_PYTHON"\n'
-    assert _recipe_body("gen-proto") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh'
-    assert (
-        _recipe_body("proto-check") == install + 'PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check'
-    )
+    # A bare `uv python find` can return the Python of .venv. It also finds only an installed Python, and a CI runner
+    # has none, so the recipes install the version of .python-version first and then ask for it by name.
+    install = "uv python install {{quote(python)}}\n"
+    find = 'PYTHON="$(uv python find {{quote(python)}})" scripts/gen_proto.sh'
+    assert _recipe_body("gen-proto") == install + find
+    assert _recipe_body("proto-check") == install + find + " --check"
     assert _recipe_body("wheel-check") == "scripts/wheel_check.sh"
 
 
@@ -552,7 +507,6 @@ def test_readme_has_a_short_development_section() -> None:
     assert "just setup" in section
     assert "just gate" in section
     assert "(https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)" in section  # absolute: PyPI shows it
-    assert "pip setup still works" in section  # nobody has to move to uv
 
 
 def test_relative_links_in_the_docs_resolve() -> None:
@@ -578,14 +532,13 @@ def test_new_docs_use_short_sentences() -> None:
     texts = {
         "doc/DEVELOPMENT.md": (ROOT / "doc/DEVELOPMENT.md").read_text(),
         "README.md Development": _section(readme, "## Development"),
-        "USER_GUIDE.md uv": _section(user_guide, "### Alternative: install with uv"),
+        "USER_GUIDE.md Installation": _section(user_guide, "## Installation"),
     }
     for name, text in texts.items():
         for sentence in _prose_sentences(text):
             assert len(sentence.split()) <= 25, f"{name}: sentence has {len(sentence.split())} words: {sentence}"
 
 
-@COUPLED
 def test_contributing_points_to_the_developer_guide() -> None:
     assert "(doc/DEVELOPMENT.md)" in (ROOT / "CONTRIBUTING.md").read_text()
 
@@ -599,14 +552,15 @@ def test_developer_guide_says_what_to_use_on_windows() -> None:
     assert "Ubuntu" not in section  # nobody tested Ubuntu
 
 
-def test_user_guide_shows_the_uv_install() -> None:
-    user_guide = _section((ROOT / "USER_GUIDE.md").read_text(), "### Alternative: install with uv")
+def test_user_guide_installs_with_uv_and_keeps_pip_as_the_alternative() -> None:
+    # uv is the main path. End users can still install from PyPI with pip (#264).
+    user_guide = (ROOT / "USER_GUIDE.md").read_text()
+    pypi = _section(user_guide, "### Install from PyPI")
     for command in ("uv venv", "uv pip install mlc-chakra"):
-        assert command in user_guide
-
-
-def test_test_recipe_enables_the_tooling_tests() -> None:
-    assert "CHAKRA_TOOLING_TESTS=1" in _recipe_body("test")
+        assert command in pypi
+    alternative = _section(user_guide, "### Alternative: install with pip")
+    for command in ("python3 -m venv", "pip install mlc-chakra"):
+        assert command in alternative
 
 
 def test_developer_guide_lists_every_recipe() -> None:
@@ -628,20 +582,6 @@ def test_section_ignores_comment_lines_in_code_blocks() -> None:
     assert "other" not in section
 
 
-def test_classic_setup_uses_python_3_11_and_the_lint_commands() -> None:
-    # The setup uses Python 3.11 and runs the lint commands that the Python Lint workflow runs.
-    section = _section((ROOT / "doc" / "DEVELOPMENT.md").read_text(), "## The classic setup")
-    assert "python3.11 -m venv" in section
-    for command in ("ruff check .", "pyright", "vulture src/ tests/"):
-        assert command in section
-
-
-def test_docs_do_not_promise_the_end_of_the_pip_setup() -> None:
-    # The owner decides when the pip setup ends, and says so in the repository. A guide must not announce it.
-    for name in ("README.md", "doc/DEVELOPMENT.md"):
-        assert "retire" not in (ROOT / name).read_text().lower(), f"{name} announces the end of the pip setup"
-
-
 def test_developer_guide_explains_the_lock_file() -> None:
     guide = (ROOT / "doc" / "DEVELOPMENT.md").read_text()
     section = _section(guide, "## The lock file")
@@ -650,7 +590,6 @@ def test_developer_guide_explains_the_lock_file() -> None:
     tasks = _section(guide, "## Common tasks")
     assert tasks.count("uv lock") >= 3  # new dependency, new tool, and a conflict in uv.lock
     assert "by hand" in tasks
-    assert "uv.lock" in _section(guide, "## The classic setup")  # pip does not read it
 
 
 def test_developer_guide_explains_the_blame_ignore_file() -> None:

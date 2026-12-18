@@ -107,7 +107,7 @@ addopts = "--strict-markers"
 ignore_names = ["mock_process_thread"]
 min_confidence = 100
 
-# Developer environment for uv (`uv sync`). These pins equal requirements-dev.txt until that file is retired.
+# Developer environment for uv (`uv sync`).
 [dependency-groups]
 dev = [
     "pyright==1.1.414",

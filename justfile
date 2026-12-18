@@ -1,7 +1,9 @@
 # Developer tasks for chakra. Run `just` to list them.
 
-# uv uses this Python, the version that CI uses. A .python-version file would also reach pyenv, mise and asdf users.
-export UV_PYTHON := "3.11"
+# The Python that uv and CI use. It comes from .python-version.
+# The export makes every recipe use it, also when your shell sets another UV_PYTHON.
+python := trim(read(".python-version"))
+export UV_PYTHON := python
 
 default:
     @just --list
@@ -55,7 +57,7 @@ types:
 # Unit tests, with `python -m pytest` as CI does. Add pytest options after the name, for example `just test -k trace_link`
 [positional-arguments]
 test *args:
-    CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests "$@"
+    uv run python -m pytest -vv tests "$@"
 
 # The slow tests build the package and run gen_proto. They need a network.
 test-slow:
@@ -69,19 +71,19 @@ proto-smoke:
 # `uv python find` finds only an installed Python. A fresh CI runner has none, so install it first.
 # Generate the protobuf modules from the .proto files (run it after a .proto change, then commit)
 gen-proto:
-    uv python install "$UV_PYTHON"
-    PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh
+    uv python install {{quote(python)}}
+    PYTHON="$(uv python find {{quote(python)}})" scripts/gen_proto.sh
 
 # The CI "Protobuf Gencode Drift Check": the committed protobuf modules match the .proto files
 proto-check:
-    uv python install "$UV_PYTHON"
-    PYTHON="$(uv python find "$UV_PYTHON")" scripts/gen_proto.sh --check
+    uv python install {{quote(python)}}
+    PYTHON="$(uv python find {{quote(python)}})" scripts/gen_proto.sh --check
 
 # CI runs it once for each Python version in its matrix.
 # The CI "Clean Install Tests": build, install into a fresh venv and run the tools. Add a version, for example `just clean-install 3.13`
-clean-install python=UV_PYTHON:
-    uv python install {{quote(python)}}
-    PYTHON="$(uv python find {{quote(python)}})" scripts/check_clean_install.sh
+clean-install version=python:
+    uv python install {{quote(version)}}
+    PYTHON="$(uv python find {{quote(version)}})" scripts/check_clean_install.sh
 
 # The other checks use the editable install that `uv sync` makes. It can hide a file that the wheel does not hold.
 # Build the wheel from a clean copy, install it (not editable) into a new environment, and test it there
