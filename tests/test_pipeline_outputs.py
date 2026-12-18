@@ -3,7 +3,7 @@ Both tools on the committed fixtures produce exactly the reference outputs in te
 
 The references were recorded with the code before the shared host-trace parser (see the archive's README.txt), so these
 tests check that valid output never changes. They are regenerated only on purpose:
-    python tests/test_pipeline_outputs.py --regenerate
+    uv run python tests/test_pipeline_outputs.py --regenerate
 which prints what changed, for the pull request. Regenerated references must be approved by a reviewer in the pull
 request that regenerates them.
 """
@@ -347,7 +347,7 @@ tests/data/1.0.2-chakra.0.0.4.tgz.
 
 The tests compare the outputs of the current code with these. They are never regenerated to make a test pass: a
 deliberate change of output regenerates them with
-  python tests/test_pipeline_outputs.py --regenerate
+  uv run python tests/test_pipeline_outputs.py --regenerate
 which prints what changed, to paste into the pull request.
 Regenerated references must be approved by a reviewer in the pull request that regenerates them.
 
@@ -360,7 +360,7 @@ def _regenerate() -> None:
     """Rebuild the references from this checkout, print what changed, and rewrite the archive's README."""
     stale = _stale_modules()
     if stale:
-        sys.exit("The installed Chakra is not this checkout (reinstall with pip install -e .): " + ", ".join(stale[:5]))
+        sys.exit("The installed Chakra is not this checkout (run this script with uv run): " + ", ".join(stale[:5]))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         host = _extract(SIMPLE, "gpu/host.0.json", root / "in" / "host.0.json")
@@ -387,5 +387,5 @@ def _regenerate() -> None:
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["--regenerate"]:
-        sys.exit(f"usage: python {sys.argv[0]} --regenerate   (only for a deliberate change of output)")
+        sys.exit(f"usage: uv run python {sys.argv[0]} --regenerate   (only for a deliberate change of output)")
     _regenerate()

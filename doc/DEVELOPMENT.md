@@ -19,7 +19,7 @@ If you only want to use Chakra, read the [User Guide](../USER_GUIDE.md).
 | Tool | Needed for | Install on macOS |
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | Python, the virtual environment, the dependencies | `brew install uv` |
-| [just](https://just.systems/) | The recipes | `brew install just` |
+| [just](https://just.systems/) 1.39 or later | The recipes. | `brew install just` |
 | [Docker](https://docs.docker.com/get-started/get-docker/) | `just act` and `just ci-github-lint` | Docker Desktop or OrbStack |
 | [act](https://nektosact.com/) | `just act` only | `brew install act` |
 
@@ -41,22 +41,6 @@ just gate
 ```
 
 `just setup` installs Python 3.11 and the development tools. `just gate` must pass before you start to change code.
-
-## The classic setup
-
-The `pip` setup still works. Use Python 3.11, the version that CI uses.
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -e . -r requirements-dev.txt
-python -m pytest tests
-ruff format --check --diff . && ruff check . && pyright && vulture src/ tests/
-```
-
-The install is editable: a change to the code takes effect at once. Run it in a clone of the repository, not in a zip download. Many tests and checks run `git`. `pip` does not read `uv.lock`.
-
-After you change a `.proto` file, run `scripts/gen_proto.sh` and commit the result. It needs only Python and a network. `scripts/gen_proto.sh --check` compares without writing. The script uses `python3`. To use another Python, set `PYTHON`, for example `PYTHON=python3.11 scripts/gen_proto.sh`.
 
 ## Daily steps
 
@@ -97,10 +81,10 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 
 | Task | How |
 |---|---|
-| Change a `.proto` file | Run `just gen-proto`, then commit the changed `*_pb2.py` and `*_pb2.pyi` files. Without `just`, run `scripts/gen_proto.sh`. CI fails when you forget. |
+| Change a `.proto` file | Run `just gen-proto`, then commit the changed `*_pb2.py` and `*_pb2.pyi` files. CI fails when you forget. |
 | Add a runtime dependency | Add it to `dependencies` in `pyproject.toml`. Run `uv lock`, and commit `uv.lock`. |
-| Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml` and `requirements-dev.txt`. Run `uv lock`, and commit `uv.lock`. `just test` fails when the two files differ. |
-| Review a Dependabot pull request for a development tool | Dependabot changes `pyproject.toml`, `requirements-dev.txt` and `uv.lock` together. Check that the pull request includes `requirements-dev.txt`. If it does not, set the same version there and push it to that branch. `just test` fails when the two files differ. |
+| Add or change a development tool | Change `[dependency-groups]` in `pyproject.toml`. Run `uv lock`, and commit `uv.lock`. |
+| Review a Dependabot pull request for a development tool | Dependabot changes the pins in `pyproject.toml` and `uv.lock` together. `just lock-check` fails when the two files differ. |
 | Fix a conflict in `uv.lock` | Do not merge it by hand. Take the file from `main`, for example with `git checkout origin/main -- uv.lock`. Then run `uv lock`. |
 | Read a host trace in Python | Use `HostTrace.from_file` in `src/host_trace/trace.py`. `chakra_trace_link` and `chakra_converter` both use it. |
 | Support a new PyTorch trace format | Add an entry to `FORMAT_CHANGES` in `src/host_trace/versions.py`: the version, the PyTorch release and the keys that each node gains. A new schema number without a format change needs no change. |
@@ -148,9 +132,9 @@ Shell scripts live in `scripts/`. `just lint-scripts` checks them with shellchec
 
 ## Python version
 
-`just` runs `uv` with Python 3.11, the version that CI uses. `uv` installs it for you. If you run `uv` yourself, add `--python 3.11`.
+The `.python-version` file holds Python 3.11, the version that CI uses. `uv` and `just` read it, and `uv` installs that Python for you. `just` exports it as `UV_PYTHON`, so a `UV_PYTHON` in your shell does not change it. You do not need `--python` when you run `uv` yourself in this folder.
 
-We do not ship a `.python-version` file. Your pyenv or mise setup stays as it is.
+pyenv, mise and asdf also read `.python-version`, so in this folder they select Python 3.11 too.
 
 ## Version bounds
 
@@ -158,7 +142,7 @@ This table says why each bound is what it is, and what to change with it.
 
 | Bound | Why | Change it together with |
 |---|---|---|
-| `requires-python = ">=3.11"` in `pyproject.toml` | `traceinsight` (the package that replaced the pinned HTA), protobuf 7.x and `grpcio-tools` 1.83 and later need Python 3.10 or later. The floor is 3.11, not 3.10, for two reasons. CPython 3.10 stopped getting security fixes in October 2026, and 3.11 gets them until October 2027. pandas 3 also needs 3.11. | `UV_PYTHON` in the `justfile`, `target-version` of ruff, the Python versions in `clean_install_tests.yml`, the Python 3.11 in `tests/test_tooling.py`, the Python 3.11 text and the list of tested Python versions in `README.md` and `USER_GUIDE.md`, and `uv.lock` (run `uv lock`). |
+| `requires-python = ">=3.11"` in `pyproject.toml` | `traceinsight` (the package that replaced the pinned HTA), protobuf 7.x and `grpcio-tools` 1.83 and later need Python 3.10 or later. The floor is 3.11, not 3.10, for two reasons. CPython 3.10 stopped getting security fixes in October 2026, and 3.11 gets them until October 2027. pandas 3 also needs 3.11. | `.python-version`, `target-version` of ruff, the Python versions in `clean_install_tests.yml`, the Python 3.11 in `tests/test_tooling.py`, the Python 3.11 text and the list of tested Python versions in `README.md` and `USER_GUIDE.md`, and `uv.lock` (run `uv lock`). |
 | `protobuf>=6.31.1` in `pyproject.toml` | The committed `*_pb2.py` files are gencode 6.31.1. Protobuf does not allow new generated code with an older runtime ([#258](https://github.com/mlcommons/chakra/pull/258)). | Raise it whenever you raise `GRPCIO_TOOLS` in `scripts/gen_proto.sh`. Run `just gen-proto`, then raise this bound to the new gencode version. You can raise the bound alone. `just proto-smoke` fails when the generated code is newer than the bound. |
 | `protobuf<8` in `pyproject.toml` | [#258](https://github.com/mlcommons/chakra/pull/258) took the bound from the protobuf documentation: generated code from version 3.20.0 on stays supported until at least 8.x.y. | Raise it, then check that every job of `clean_install_tests.yml` passes. |
 | `grpcio-tools==1.80.0` in `scripts/gen_proto.sh` | It is not a dependency of the package. Its `protoc` makes the committed generated code. A fixed version stops that code from changing by itself ([#258](https://github.com/mlcommons/chakra/pull/258)). | The `protobuf` lower bound, as in the row above. |
