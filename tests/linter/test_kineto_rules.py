@@ -3,6 +3,7 @@
 from itertools import product
 
 import pytest
+from chakra.schema.protobuf.et_def_pb2 import COMP_NODE, Node
 from chakra.src.linter.kineto_rules import KinetoRules
 from families import node, run
 
@@ -94,3 +95,18 @@ def test_disabled_rule_emits_nothing(off) -> None:
         hits, _ = run(KinetoRules({off}), build(options), {"pid": 1})
         want = {k: v for k, v in spec(options, True).items() if k != off}
         assert {h.rule: h.values.get("count") for h in hits} == want
+
+
+def legacy_device(node_id: int) -> Node:
+    """Build a device node as a converter before the stream attribute wrote it."""
+    return node(node_id, COMP_NODE, 7, "kernel", is_cpu_op=False)
+
+
+def test_device_nodes_without_a_stream_attribute_are_named_not_called_no_device_data() -> None:
+    hits = {h.rule: h for h in run(KinetoRules(), [node(1, is_cpu_op=True), legacy_device(2), legacy_device(3)])[0]}
+    assert set(hits) == {"KIN004"}
+    assert hits["KIN004"].values["count"] == 2
+
+
+def test_a_cpu_only_capture_still_reports_no_device_data() -> None:
+    assert {h.rule for h in run(KinetoRules(), [node(1, is_cpu_op=True)])[0]} == {"KIN001"}

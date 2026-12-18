@@ -35,6 +35,7 @@ rules = [
     "DAG005", # error: dag-cycle
     "DAG006", # error: dag-mixed-cycle
     "KIN001", # warning: kineto-no-stream
+    "KIN004", # warning: kineto-no-stream-attr
     "TIM001", # warning: timing-absent
 ]
 
@@ -86,4 +87,5 @@ rules = [
 [severity]
 MET014 = "error" # analysis reads measured data, which a generated trace lacks
 KIN001 = "error" # a device link is required
+KIN004 = "error" # without streams the device links are lost
 TIM001 = "error" # no durations leave nothing to analyze

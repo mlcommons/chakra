@@ -140,7 +140,7 @@ def read_config(path: Path) -> dict[str, object]:
             return tomllib.load(handle)
     except OSError as exc:
         raise RuleConfigError(f"cannot read config file {path}: {exc}") from exc
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise RuleConfigError(f"config file {path} is malformed: {exc}") from exc
 
 

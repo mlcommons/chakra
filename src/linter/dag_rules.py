@@ -173,7 +173,8 @@ class DagRules(RuleFamily):
         message="in or blocked by a {field} cycle",
         description=(
             "Nodes form a dependency loop within ctrl_deps or within data_deps. The count includes nodes "
-            "blocked behind the loop. A cyclic graph has no valid execution order."
+            "blocked behind the loop through the same field; a node that waits on the loop only through "
+            "the other field is not counted. A cyclic graph has no valid execution order."
         ),
     )
     def cycles(self, index: TraceIndex) -> list[Hit]:

@@ -1,5 +1,6 @@
 """The exit code gate: only NOT SUITABLE for the chosen use case returns 1."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,23 @@ def test_cli_rows_mark_the_use_cases_that_do_not_gate(tmp_path, capsys) -> None:
     assert "(not gating)" not in rows["SUI001"]
     assert "(not gating)" in rows["SUI002"]
     assert "(not gating)" in rows["SUI003"]
+
+
+@pytest.mark.parametrize("fmt", ["markdown", "html"])
+def test_a_trace_name_that_is_not_utf8_keeps_its_verdict(tmp_path, fmt, capsys) -> None:
+    folder = tmp_path / "in"
+    folder.mkdir()
+    trace = Path(os.fsdecode(os.fsencode(folder) + b"/bad\xff.et"))
+    write_trace(trace, [node(1)])
+    report = tmp_path / "r.out"
+    code = cli.main([str(folder), "--use-case", "replay", "--report-output", str(report), "--report-format", fmt])
+    assert code == 1
+    assert "udcff" in report.read_text(encoding="utf-8")
+
+
+def test_a_config_file_that_is_not_utf8_is_malformed_not_a_bug(tmp_path, capsys) -> None:
+    trace = write_trace(tmp_path / "t.et", [node(1)])
+    config = tmp_path / "bad.toml"
+    config.write_bytes(b'id = "SUI902"\nname = "\xff"\n')
+    assert cli.main([str(trace), "--use-case", str(config)]) == 2
+    assert "malformed" in capsys.readouterr().err

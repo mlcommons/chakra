@@ -23,6 +23,7 @@ from .linter_config import (
     shipped_use_cases,
     without_regrades,
 )
+from .messages import encodable
 from .parallel import default_jobs
 from .reports import CLI_FORMATS, REPORT_FORMATS, stylish_block, stylish_summary
 from .rule_config import Rule, RuleConfigError, apply_overrides, severity_pinned
@@ -323,9 +324,10 @@ def write_outputs(
     """Write the CLI file and the report; return False when a write fails."""
     try:
         if args.cli_output:
-            args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules, gate) + "\n", encoding="utf-8")
+            text = encodable(CLI_FORMATS[args.cli_format](results, rules, gate))
+            args.cli_output.write_text(text + "\n", encoding="utf-8")
         if args.report_output:
-            report = REPORT_FORMATS[args.report_format](results, rules, gate)
+            report = encodable(REPORT_FORMATS[args.report_format](results, rules, gate))
             if show_cli:
                 args.report_output.write_text(report + "\n", encoding="utf-8")
             else:

@@ -22,20 +22,23 @@ class KinetoRules(RuleFamily):
     """Device links of captured traces: streams and host parents."""
 
     prefix = "KIN"
-    attr_kinds = {"stream": "int64_val"}
-    stored_attrs = frozenset(("stream",))
+    attr_kinds = {"stream": "int64_val", "is_cpu_op": "bool_val"}
+    stored_attrs = frozenset(("stream", "is_cpu_op"))
     placeholders = {"stream": "Default stream ID (0) that host operators report."}
 
     # Rule IDs; each names the `@rule` that declares it
     KIN001 = "KIN001"  # no node runs on a device stream
     KIN002 = "KIN002"  # device node without host parent
     KIN003 = "KIN003"  # device node with several host parents
+    KIN004 = "KIN004"  # device node without a stream attribute
 
     def __init__(self, disabled: Iterable[str] = ()) -> None:
         """Start with no stream data."""
         super().__init__(disabled)
         self.host_ids = Samples()  # nodes off any device stream
         self.device_parents: dict[int, tuple[int, ...]] = {}  # off the default stream
+        self.unstreamed = Samples()  # device nodes (is_cpu_op false) with no stream attribute
+        self.unstreamed_count = 0
 
     def facts(self, index: TraceIndex) -> dict[str, object]:
         """Supply the default stream to messages."""
@@ -49,6 +52,10 @@ class KinetoRules(RuleFamily):
         node_id = node.id
         # A mistyped stream reads as the default stream; ATT002 reports it
         stream = index.value("stream", node_id, DEFAULT_STREAM)
+        # A converter before the stream attribute marked device nodes by is_cpu_op only
+        if not index.has_attr(node_id, "stream") and index.value("is_cpu_op", node_id, True) is False:
+            self.unstreamed.keep(node_id)
+            self.unstreamed_count += 1
         if stream != DEFAULT_STREAM:
             self.device_parents[node_id] = index.ctrl_deps[node_id]
         else:
@@ -68,9 +75,28 @@ class KinetoRules(RuleFamily):
     )
     def no_streams(self, index: TraceIndex) -> list[Hit]:
         """Report a trace in which no node runs on a device stream."""
-        if index.origin is TraceOrigin.SYNTHETIC or self.device_parents:
+        # KIN004 explains a trace whose device nodes lack only the attribute
+        if index.origin is TraceOrigin.SYNTHETIC or self.device_parents or self.unstreamed_count:
             return []
         return [Hit(self.KIN001, self.host_ids, {})]
+
+    @rule(
+        KIN004,
+        name="kineto-no-stream-attr",
+        severity=WARNING,
+        message="device nodes carry no stream attribute; regenerate the trace with a current trace_link and converter",
+        description=(
+            "Nodes with is_cpu_op false (device kernels and copies) have no stream attribute and no node runs "
+            "on a device stream. A converter from before the stream attribute wrote the trace, so device data "
+            "exists but its streams and the dependencies between them are lost. KIN001 stays silent for such "
+            "a trace. Regenerate the trace with the current trace_link and converter."
+        ),
+    )
+    def device_nodes_without_stream(self, index: TraceIndex) -> list[Hit]:
+        """Report device nodes that lack the stream attribute when no node has one."""
+        if index.origin is TraceOrigin.SYNTHETIC or self.device_parents or not self.unstreamed_count:
+            return []
+        return [Hit(self.KIN004, self.unstreamed, {"count": self.unstreamed_count})]
 
     def parent_hit(self, rule_id: str, multi: bool, index: TraceIndex) -> list[Hit]:
         """Report device nodes with no host parent, or several."""

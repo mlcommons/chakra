@@ -57,9 +57,14 @@ PATH_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 NOT_AVAILABLE = "n/a"
 
 
+def encodable(text: str) -> str:
+    """Escape the characters UTF-8 cannot encode, such as the surrogates of a file name with a stray byte."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def path_text(path: object) -> str:
     """Format a file path for one console line; every control character, newlines too, becomes ?."""
-    return PATH_CONTROL_CHARS.sub("?", str(path))
+    return encodable(PATH_CONTROL_CHARS.sub("?", str(path)))
 
 
 def placeholder_text(value: object) -> str:
