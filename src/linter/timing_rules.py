@@ -72,8 +72,6 @@ class TimingRules(RuleFamily):
         self.no_start_ids = Samples()
         self.first_no_start = First()  # the first node sits at 0, as in a relative trace
         self.starts: dict[int, int] = {}  # start time of each node that has one
-        self.late = 0  # nodes that start after finish_ts
-        self.late_ids = Samples()
         self.long = 0  # nodes longer than one day
         self.long_ids = Samples()
 
@@ -89,10 +87,6 @@ class TimingRules(RuleFamily):
             self.no_start_ids.keep(node.id)
         else:
             self.starts[node.id] = node.start_time_micros
-            finish = index.header.get("finish_ts")
-            if isinstance(finish, int) and node.start_time_micros > finish:
-                self.late += 1
-                self.late_ids.keep(node.id)
         if node.duration_micros > MAX_NODE_MICROS:
             self.long += 1
             self.long_ids.keep(node.id)
@@ -264,9 +258,16 @@ class TimingRules(RuleFamily):
     )
     def start_after_capture(self, index: TraceIndex) -> list[Hit]:
         """Report nodes that start after the capture finished."""
-        if index.origin is TraceOrigin.SYNTHETIC or not self.late:
+        # The header is read here: shard workers never see it
+        finish = index.header.get("finish_ts")
+        if index.origin is TraceOrigin.SYNTHETIC or not isinstance(finish, int):
             return []
-        return [Hit(self.TIM006, self.late_ids, {"count": self.late, "total": self.counted})]
+        count, ids = 0, Samples()
+        for node_id, start in self.starts.items():
+            if start > finish:
+                count += 1
+                ids.keep(node_id)
+        return [Hit(self.TIM006, ids, {"count": count, "total": self.counted})] if count else []
 
     @rule(
         TIM007,
