@@ -486,6 +486,9 @@ class IndexBuilder:
         # A repeated ID overwrites the earlier node; record it for DAG rules
         if node_id in index.node_type:
             index.duplicate_ids.append(node_id)
+            # Drop the earlier node's stored values so they match the new mask
+            for store in index.values.values():
+                store.pop(node_id, None)
         index.node_type[node_id] = node.type
         index.duration[node_id] = node.duration_micros
         # Intern names so repeated operators share one string object

@@ -130,3 +130,9 @@ def test_a_trace_in_a_subfolder_is_never_skipped_without_a_word(tmp_path, capsys
     assert cli.main(args) == 2
     assert "--recursive" in capsys.readouterr().err
     assert cli.main([*args, "--recursive"]) == 1
+
+
+def test_a_repeated_node_id_drops_the_earlier_stored_attributes(tmp_path) -> None:
+    path = write_trace(tmp_path / "dup.et", [node(5, scope=99), node(5)])
+    index = linter.IndexBuilder(path, None, []).build(1, shipped_rules())
+    assert not index.has_attr(5, "scope")

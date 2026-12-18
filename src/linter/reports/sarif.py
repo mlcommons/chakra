@@ -66,6 +66,7 @@ def sarif_result(finding: Finding, uri: str, index: dict[str, int]) -> dict:
 def render_sarif(
     results: list[tuple[Path, TraceResult]],
     rules: Mapping[str, Rule],
+    gate: str = "",
 ) -> str:
     """Render findings as one SARIF 2.1.0 run for code-scanning dashboards."""
     index = {rule_id: i for i, rule_id in enumerate(rules)}
@@ -74,7 +75,9 @@ def render_sarif(
         uri = artifact_uri(trace)
         suitability = {c: result.status(c)[0] for c in result.use_cases}
         artifacts.append({"location": {"uri": uri}, "properties": {"suitability": suitability}})
-        sarif_results += [sarif_result(f, uri, index) for f in [*trace_findings(result), *verdict_findings(result)]]
+        sarif_results += [
+            sarif_result(f, uri, index) for f in [*trace_findings(result), *verdict_findings(result, gate)]
+        ]
     driver = {
         "name": TOOL_NAME,
         "rules": [sarif_rule(rule) for rule in rules.values()],

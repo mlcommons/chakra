@@ -15,12 +15,13 @@ from .common import trace_findings, verdict_findings
 SCHEMA_VERSION = 1
 
 
-def render_json(results: list[tuple[Path, TraceResult]]) -> str:
+def render_json(results: list[tuple[Path, TraceResult]], gate: str = "") -> str:
     """Render findings per trace, following ESLint's json formatter layout."""
     entries = []
     for trace, result in results:
         # The verdict rows carry the reasons that gate each use case
-        findings = [*trace_findings(result), *verdict_findings(result)]
+        traced = trace_findings(result)
+        findings = [*traced, *verdict_findings(result, gate)]
         messages = [
             {
                 "nodeId": f.ids[0] if f.ids else None,
@@ -39,8 +40,9 @@ def render_json(results: list[tuple[Path, TraceResult]]) -> str:
                 "schemaVersion": SCHEMA_VERSION,
                 "filePath": str(trace),
                 "messages": messages,
-                "errorCount": sum(f.severity == ERROR for f in findings),
-                "warningCount": sum(f.severity == WARNING for f in findings),
+                # The counts leave out the verdict rows, as the console summary does
+                "errorCount": sum(f.severity == ERROR for f in traced),
+                "warningCount": sum(f.severity == WARNING for f in traced),
                 "suitability": {c: result.status(c)[0] for c in result.use_cases},
             }
         )

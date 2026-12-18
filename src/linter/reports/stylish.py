@@ -15,6 +15,7 @@ from .common import (
     FINDING_STYLE,
     IMPACT_SEVERITY,
     SEVERITY_WIDTH,
+    gated_text,
     paint,
     plural,
     stylish_rows,
@@ -41,7 +42,7 @@ def suitability_lines(result: TraceResult, color: bool, gate: str = "") -> list[
         label, style = IMPACT_SEVERITY[impact]
         text = suitability_text(impact, use_case.name, result.causes(use_case.key))
         if gate and use_case.key != gate:
-            style, text = "2", f"{text} (not gating)"
+            style, text = "2", gated_text(text, use_case.key, gate)
         lines += row_line(use_case.id, label, text, style, color)
     return lines
 

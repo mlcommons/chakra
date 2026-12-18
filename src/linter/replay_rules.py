@@ -256,6 +256,8 @@ class ReplayRules(RuleFamily):
         self.missing_ops = 0
         self.op_families = FamilyTally()
         self.io_hits: Counter = Counter()
+        self.recording: set[int] = set()  # CPU nodes that record I/O
+        self.recording_units = 0  # replay units among them
         self.io_ids = SampleMap()
         self._resolved = False
 
@@ -283,6 +285,9 @@ class ReplayRules(RuleFamily):
             broken = check_io(node, schema)
             if broken:
                 self.cpu_io[node_id] = broken
+            # A unit records I/O when a field holds a value or cannot be read
+            if broken == "OPS007" or not (no_io(node.inputs.values) and no_io(node.outputs.values)):
+                self.recording.add(node_id)
         elif cpu_flag:
             # GPU kernels need no schema; the notes list them by family
             self.gpu_comp += 1
@@ -310,6 +315,7 @@ class ReplayRules(RuleFamily):
             if op_id in self.schema_ids:
                 # A replay unit: the outermost CPU node that carries an op_schema
                 self.replayable += 1
+                self.recording_units += op_id in self.recording
                 if op_id in self.cpu_io:
                     self.io_hits[self.cpu_io[op_id]] += 1
                     self.io_ids.add(self.cpu_io[op_id], op_id)
@@ -471,14 +477,14 @@ class ReplayRules(RuleFamily):
         message="CPU operators with op_schema but no I/O",
         description=(
             "Some replay units have an op_schema that expects arguments, but record no inputs and no "
-            "outputs, while at least one unit does not. Replay has no tensors to pass, so a reviewer "
-            "confirms whether the operator needs tensors. OPS010 covers a trace where every replay unit "
+            "outputs, while at least one unit records I/O. Replay has no tensors to pass, so a reviewer "
+            "confirms whether the operator needs tensors. OPS010 covers a trace where no replay unit "
             "records none."
         ),
     )
     def missing_io(self, index: TraceIndex) -> list[Hit]:
         """Report operators that need arguments but recorded none, unless every replay unit did the same."""
-        if self.io_hits["OPS009"] == self.schema_units:
+        if not self.recording_units:
             return []
         return self.io_hit("OPS009")
 
@@ -488,15 +494,16 @@ class ReplayRules(RuleFamily):
         severity=ERROR,
         message="CPU operators with op_schema but no I/O; every replay unit records none",
         description=(
-            "Every replay unit has an op_schema that expects arguments, but records no inputs and no "
-            "outputs. Replay cannot reconstruct the arguments of any operator in the trace. OPS009 covers "
-            "a trace where at least one replay unit does not."
+            "Some replay units have an op_schema that expects arguments, but records no inputs and no "
+            "outputs, and no replay unit records any. Replay cannot reconstruct the arguments of any "
+            "operator in the trace. A unit whose schema takes no arguments does not count as recording. "
+            "OPS009 covers a trace where at least one replay unit records I/O."
         ),
     )
     def missing_io_everywhere(self, index: TraceIndex) -> list[Hit]:
         """Report operators that recorded no arguments when every replay unit did the same."""
         count = self.io_hits["OPS009"]
-        if not count or count != self.schema_units:
+        if not count or self.recording_units:
             return []
         values = {"count": count, "total": self.schema_units}
         return [Hit(self.OPS010, self.io_ids.get("OPS009", []), values, COMP_NODE)]

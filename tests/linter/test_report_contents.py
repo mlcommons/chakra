@@ -61,6 +61,18 @@ def test_json_carries_the_reasons_of_a_verdict(tmp_path, capsys) -> None:
     assert entry["errorCount"] >= 1
 
 
+def test_json_counts_leave_out_the_verdict_rows(tmp_path, capsys) -> None:
+    path = write_trace(tmp_path / "t.et", [node(1, COMP_NODE)])
+    out = tmp_path / "r.json"
+    cli.main([str(path), "--use-case", "replay", "--cli-format", "json", "--cli-output", str(out), *ARGS])
+    entry = json.loads(out.read_text(encoding="utf-8"))[0]
+    rules = [m for m in entry["messages"] if not m["ruleId"].startswith("SUI")]
+    assert entry["errorCount"] == sum(m["severity"] == "error" for m in rules)
+    assert entry["warningCount"] == sum(m["severity"] == "warning" for m in rules)
+    summary = capsys.readouterr().out
+    assert f"{entry['errorCount']} error" in summary
+
+
 def test_the_sarif_level_is_valid_when_a_use_case_regrades_a_pass_rule() -> None:
     from chakra.src.linter.reports.sarif import SARIF_LEVEL
 
@@ -85,3 +97,38 @@ def test_sarif_carries_the_verdict_that_gates(tmp_path) -> None:
     verdicts = [r for r in log["runs"][0]["results"] if r["ruleId"].startswith("SUI")]
     assert code == 1
     assert any(r["level"] == "error" and "OPS002" in r["message"]["text"] for r in verdicts)
+
+
+def run_formats(tmp_path) -> dict[str, str]:
+    """Lint one trace to every output format; return the text of each."""
+    path = write_trace(tmp_path / "t.et", [node(1, COMP_NODE)])
+    outs = {"text": ("--cli-output", "c.txt"), "json": ("--cli-output", "c.json"), "sarif": ("--cli-output", "c.sarif")}
+    texts = {}
+    for fmt, (flag, name) in outs.items():
+        cli.main([str(path), "--use-case", "replay", flag, str(tmp_path / name), "--cli-format", fmt, *ARGS])
+        texts[fmt] = (tmp_path / name).read_text(encoding="utf-8")
+    for fmt in ("markdown", "html"):
+        out = tmp_path / f"r.{fmt}"
+        cli.main([str(path), "--use-case", "replay", "--report-output", str(out), "--report-format", fmt, *ARGS])
+        texts[fmt] = out.read_text(encoding="utf-8")
+    return texts
+
+
+def test_every_format_reports_the_same_rows_and_gating(tmp_path) -> None:
+    texts = run_formats(tmp_path)
+    entry = json.loads(texts["json"])[0]
+    expected = [(m["ruleId"], m["severity"]) for m in entry["messages"]]
+    level = {"note": "info"}
+    sarif = json.loads(texts["sarif"])["runs"][0]["results"]
+    assert [(r["ruleId"], level.get(r["level"], r["level"])) for r in sarif] == expected
+    # The console file lists the same rule IDs in the same order
+    assert [ln.split()[0] for ln in texts["text"].splitlines() if ln.startswith("  ")] == [r for r, _ in expected]
+    # Only the chosen use case gates; every format says so on the other verdict rows
+    marked = {m["ruleId"] for m in entry["messages"] if "(not gating)" in m["message"]}
+    assert marked and "SUI001" not in marked
+    assert {r["ruleId"] for r in sarif if "(not gating)" in r["message"]["text"]} == marked
+    for fmt in ("text", "markdown", "html"):
+        # The markdown cell escapes the parentheses
+        lines = texts[fmt].replace("\\", "").splitlines()
+        rows = {r: ln for r, _ in expected for ln in lines if r.startswith("SUI") and r in ln and "use" in ln}
+        assert {r for r, ln in rows.items() if "(not gating)" in ln} == marked, fmt

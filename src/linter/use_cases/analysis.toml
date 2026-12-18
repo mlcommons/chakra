@@ -54,8 +54,7 @@ rules = [
     "TIM003", # warning: synthetic-timing-unknown
     "TIM004", # warning: start-time-missing
     "TIM005", # warning: start-before-dependency
-    "TIM006", # warning: start-after-capture
-    "TIM007", # warning: duration-implausible
+    "TIM006", # warning: duration-implausible
     "COM001", # error: comm-no-device-data
     "COM002", # error: comm-missing-type
     "COM003", # error: comm-missing-size

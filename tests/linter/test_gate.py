@@ -103,6 +103,21 @@ def test_an_unwritable_output_returns_2_before_the_scan(tmp_path, flag, capsys) 
     assert "output folder" in capsys.readouterr().err
 
 
+def test_a_report_path_that_names_a_trace_returns_2_and_keeps_the_trace(tmp_path, capsys) -> None:
+    trace = write_trace(tmp_path / "t.et", [node(1)])
+    before = trace.read_bytes()
+    assert cli.main([*gate_args(trace), "--report-output", str(trace)]) == 2
+    assert "overwrite a trace" in capsys.readouterr().err
+    assert trace.read_bytes() == before
+
+
+def test_one_file_for_both_outputs_returns_2(tmp_path, capsys) -> None:
+    trace = write_trace(tmp_path / "t.et", [node(1)])
+    out = str(tmp_path / "out.txt")
+    assert cli.main([*gate_args(trace), "--report-output", out, "--cli-output", out]) == 2
+    assert "same file" in capsys.readouterr().err
+
+
 def test_cli_rows_mark_the_use_cases_that_do_not_gate(tmp_path, capsys) -> None:
     trace = write_trace(tmp_path / "t.et", [node(1)])
     cli.main([*gate_args(trace)])

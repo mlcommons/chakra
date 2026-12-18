@@ -148,10 +148,10 @@ def rule_descriptions(rules: Mapping[str, Rule], use_cases: Mapping[str, UseCase
     return lines
 
 
-def markdown_block(trace: Path, result: TraceResult) -> list[str]:
+def markdown_block(trace: Path, result: TraceResult, gate: str = "") -> list[str]:
     """Render one trace as a table of CLI rows with linked rule IDs."""
     body = []
-    for rule, severity, message in block_rows(result):
+    for rule, severity, message in block_rows(result, gate):
         label = f"**{severity}**" if severity == ERROR else severity
         link = f"[`{rule}`](#{rule.lower()})" if rule else ""
         body.append([link, label, cell(message)])
@@ -162,6 +162,7 @@ def render_report(
     results: list[tuple[Path, TraceResult]],
     rules: Mapping[str, Rule],
     as_html: bool = False,
+    gate: str = "",
 ) -> str:
     """Render the markdown report; as_html swaps in CLI-style trace blocks."""
     skipped = ", ".join(f"`{r}`" for r in sorted(disabled_rules(rules))) or "none"
@@ -190,6 +191,6 @@ def render_report(
             f"- **Scan time:** {result.elapsed:.2f}s",
             "",
         ]
-        lines += [*block(trace, result), "[Back to summary](#summary)", ""]
+        lines += [*block(trace, result, gate), "[Back to summary](#summary)", ""]
     lines += [*IMPACT_LEGEND, *rule_descriptions(rules, use_cases_of(results))]
     return "\n".join(lines)

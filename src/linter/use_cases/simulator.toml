@@ -62,7 +62,7 @@ rules = [
     "KIN003", # warning: kineto-multi-parent
     "TIM001", # warning: timing-absent
     "TIM003", # warning: synthetic-timing-unknown
-    "TIM007", # warning: duration-implausible
+    "TIM006", # warning: duration-implausible
     "COM004", # warning: comm-missing-pg-name
     "STO006", # warning: sto-open-no-path
     "STO007", # warning: sto-zero-size

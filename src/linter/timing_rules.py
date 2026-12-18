@@ -54,8 +54,7 @@ class TimingRules(RuleFamily):
     TIM003 = "TIM003"  # synthetic trace without durations
     TIM004 = "TIM004"  # node without a start time
     TIM005 = "TIM005"  # node starts before a node it depends on
-    TIM006 = "TIM006"  # node starts after the capture ends
-    TIM007 = "TIM007"  # node lasts longer than one day
+    TIM006 = "TIM006"  # node lasts longer than one day
 
     def __init__(self, disabled: Iterable[str] = ()) -> None:
         """Start with no timing data."""
@@ -246,31 +245,6 @@ class TimingRules(RuleFamily):
 
     @rule(
         TIM006,
-        name="start-after-capture",
-        severity=WARNING,
-        message="node starts after finish_ts",
-        description=(
-            "A node of a captured trace has a start_time_micros later than the finish_ts of the global "
-            "metadata. The capture ended before the node began, so the node or the capture window is wrong. "
-            "Analysis cannot place the node on the timeline. Replay and simulation do not use start times. "
-            "Synthetic traces are exempt."
-        ),
-    )
-    def start_after_capture(self, index: TraceIndex) -> list[Hit]:
-        """Report nodes that start after the capture finished."""
-        # The header is read here: shard workers never see it
-        finish = index.header.get("finish_ts")
-        if index.origin is TraceOrigin.SYNTHETIC or not isinstance(finish, int):
-            return []
-        count, ids = 0, Samples()
-        for node_id, start in self.starts.items():
-            if start > finish:
-                count += 1
-                ids.keep(node_id)
-        return [Hit(self.TIM006, ids, {"count": count, "total": self.counted})] if count else []
-
-    @rule(
-        TIM007,
         name="duration-implausible",
         severity=WARNING,
         message="duration longer than one day",
@@ -285,4 +259,4 @@ class TimingRules(RuleFamily):
         """Report nodes whose duration exceeds one day."""
         if index.origin is TraceOrigin.SYNTHETIC or not self.long:
             return []
-        return [Hit(self.TIM007, self.long_ids, {"count": self.long, "total": self.counted})]
+        return [Hit(self.TIM006, self.long_ids, {"count": self.long, "total": self.counted})]

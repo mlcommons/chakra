@@ -113,17 +113,14 @@ def test_forward_dependency_is_compared_too() -> None:
     assert timing_hits(early, late) == {"TIM005": 1}
 
 
-def test_start_after_finish_ts_is_flagged() -> None:
+def test_start_after_finish_ts_is_not_flagged() -> None:
+    # finish_ts and start_time_micros sit on different clocks in real traces
     header: dict[str, object] = {"pid": 1, "finish_ts": 10_000}
-    assert timing_hits(node(1, start=10_001), node(2, start=10_000), header=header) == {"TIM006": 1}
-
-
-def test_start_after_finish_is_clean_without_finish_ts() -> None:
-    assert timing_hits(node(1, start=10**9)) == {}
+    assert timing_hits(node(1, start=10_001), node(2, start=10_000), header=header) == {}
 
 
 def test_duration_above_one_day_is_flagged() -> None:
-    assert timing_hits(node(1, duration=MAX_NODE_MICROS + 1), node(2)) == {"TIM007": 1}
+    assert timing_hits(node(1, duration=MAX_NODE_MICROS + 1), node(2)) == {"TIM006": 1}
     assert timing_hits(node(1, duration=MAX_NODE_MICROS), node(2)) == {}
 
 

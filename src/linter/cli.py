@@ -297,6 +297,19 @@ def unusable_run(args: argparse.Namespace) -> str:
     for output in (args.cli_output, args.report_output):
         if output and str(output) != "-" and not output.resolve().parent.is_dir():
             return f"output folder does not exist: {output.parent}"
+    return clobbering_output(args)
+
+
+def clobbering_output(args: argparse.Namespace) -> str:
+    """Name an output file that would overwrite an input or the other output."""
+    inputs = {path.resolve() for path in args.paths}
+    outputs = [o for o in (args.cli_output, args.report_output) if o and str(o) != "-"]
+    for output in outputs:
+        # A report named like a trace would replace it or be linted as one
+        if output.resolve() in inputs or (output.suffix == ".et" and output.exists()):
+            return f"output file would overwrite a trace: {output}"
+    if len(outputs) == 2 and outputs[0].resolve() == outputs[1].resolve():
+        return f"--cli-output and --report-output name the same file: {outputs[0]}"
     return ""
 
 
@@ -312,7 +325,7 @@ def write_outputs(
         if args.cli_output:
             args.cli_output.write_text(CLI_FORMATS[args.cli_format](results, rules, gate) + "\n", encoding="utf-8")
         if args.report_output:
-            report = REPORT_FORMATS[args.report_format](results, rules)
+            report = REPORT_FORMATS[args.report_format](results, rules, gate)
             if show_cli:
                 args.report_output.write_text(report + "\n", encoding="utf-8")
             else:

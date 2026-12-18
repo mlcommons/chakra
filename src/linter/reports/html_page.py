@@ -13,12 +13,12 @@ from ..rule_config import ERROR, WARNING
 from .common import CODE_WIDTH, SEVERITY_WIDTH, block_rows
 
 
-def html_block(trace: Path, result: TraceResult) -> list[str]:
+def html_block(trace: Path, result: TraceResult, gate: str = "") -> list[str]:
     """Render one trace as a preformatted block laid out like the CLI."""
     css = {ERROR: "err", WARNING: "warn"}
     indent = " " * (2 + CODE_WIDTH + 2 + SEVERITY_WIDTH + 2)
     lines = [f'<span class="path">{html.escape(path_text(trace))}</span>']
-    for rule, severity, message in block_rows(result):
+    for rule, severity, message in block_rows(result, gate):
         head, *more = message.split("\n")
         link = f'<a href="#{rule.lower()}">{rule}</a>' if rule else ""
         pad = " " * (CODE_WIDTH - len(rule))

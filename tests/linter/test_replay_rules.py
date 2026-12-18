@@ -87,8 +87,9 @@ def spec(kinds: tuple, parented: tuple, captured: bool) -> dict:  # noqa: C901
         found["OPS003" if captured else "OPS006"] = (len(comp), len([i for i in comp if KINDS[kind[i]][1]]))
     for rule in ("OPS007", "OPS008", "OPS009"):
         count = sum(1 for i in units if KINDS[kind[i]][5] == rule)
-        # OPS010 takes the place of OPS009 when every replay unit records no I/O
-        if rule == "OPS009" and count == len(units):
+        # OPS010 takes the place of OPS009 when no replay unit records I/O
+        records = any(kind[i] in ("cpu_ok", "cpu_bad_io", "cpu_arity") for i in units)
+        if rule == "OPS009" and not records:
             rule = "OPS010"
         if count:
             found[rule] = (count, len(units))
@@ -296,3 +297,8 @@ def test_leaf_scope_note_skips_nodes_inside_a_replay_unit() -> None:
     inner.ctrl_deps.append(1)
     hits, _ = run(ReplayRules(), [unit(1), inner])
     assert not [h for h in hits if h.rule == "OPS011"]
+
+
+def test_a_unit_without_arguments_does_not_hide_missing_io_everywhere() -> None:
+    no_args = unit(100, schema="aten::x() -> Tensor", io=None)
+    assert fired([*(unit(i, io=None) for i in range(1, 4)), no_args]) == {"OPS010"}

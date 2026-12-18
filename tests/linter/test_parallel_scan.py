@@ -6,7 +6,7 @@ from dataclasses import fields
 from pathlib import Path
 
 import pytest
-from chakra.schema.protobuf.et_def_pb2 import COMM_COLL_NODE, COMM_SEND_NODE, COMP_NODE, AttributeProto, Node
+from chakra.schema.protobuf.et_def_pb2 import COMM_COLL_NODE, COMM_SEND_NODE, COMP_NODE, Node
 from chakra.src.linter import parallel
 from chakra.src.linter.catalog import FAMILIES, build_families, shipped_rules
 from chakra.src.linter.dag_rules import DagRules
@@ -118,18 +118,6 @@ def test_lint_result_does_not_depend_on_jobs(tmp_path: Path) -> None:
     one, many = lint_trace(path, jobs=1), lint_trace(path, jobs=3)
     assert many.problems == one.problems
     assert many.total == one.total
-    assert many.findings == one.findings
-
-
-@pytest.mark.usefixtures("force_shards")
-def test_start_after_capture_does_not_depend_on_jobs(tmp_path: Path) -> None:
-    # Workers never read the header, so TIM006 must compare at finish time
-    meta = [AttributeProto(name="pid", uint64_val=1), AttributeProto(name="finish_ts", uint64_val=1000)]
-    nodes = [node(i, start=5000 if i % 50 == 0 else 10 + i) for i in range(1, 601)]
-    path = write_trace(tmp_path / "t.et", nodes, meta=meta)
-    assert len(parallel.split_trace(path, 3 * parallel.RANGES_PER_JOB) or []) > 1
-    one, many = lint_trace(path, jobs=1), lint_trace(path, jobs=3)
-    assert any(f.rule == "TIM006" for f in one.findings)
     assert many.findings == one.findings
 
 

@@ -61,22 +61,27 @@ def suitability_text(impact: str, use_case: str, rules: list[str]) -> str:
     return f"{verdict} for {use_case} use due to {', '.join(rules)}"
 
 
-def block_rows(result: TraceResult) -> list[tuple[str, str, str]]:
+def gated_text(text: str, key: str, gate: str) -> str:
+    """Mark the verdict of a use case that does not set the exit code."""
+    return f"{text} (not gating)" if gate and key != gate else text
+
+
+def block_rows(result: TraceResult, gate: str = "") -> list[tuple[str, str, str]]:
     """Return the CLI rows of one trace: findings, then suitability."""
     rows = stylish_rows(result)
     for use_case in result.use_cases.values():
         impact = result.status(use_case.key)[0]
         text = suitability_text(impact, use_case.name, result.causes(use_case.key))
-        rows.append((use_case.id, IMPACT_SEVERITY[impact][0], text))
+        rows.append((use_case.id, IMPACT_SEVERITY[impact][0], gated_text(text, use_case.key, gate)))
     return rows
 
 
-def verdict_findings(result: TraceResult) -> list[Finding]:
+def verdict_findings(result: TraceResult, gate: str = "") -> list[Finding]:
     """List a finding for each use case that is not READY, with its causes."""
     findings = []
     for use_case in result.use_cases.values():
         impact = result.status(use_case.key)[0]
         if impact != READY:
             text = suitability_text(impact, use_case.name, result.causes(use_case.key))
-            findings.append(Finding(use_case.id, IMPACT_SEVERITY[impact][0], text))
+            findings.append(Finding(use_case.id, IMPACT_SEVERITY[impact][0], gated_text(text, use_case.key, gate)))
     return findings
