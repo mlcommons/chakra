@@ -65,7 +65,9 @@ CI calls these recipes. Each workflow installs `uv` and `just`, then runs `just 
 | `just lint` | Checks the format, runs ruff, and runs vulture. | `python_lint.yml` |
 | `just lint-scripts` | Lints the shell scripts in `scripts/` with shellcheck. | - |
 | `just types` | Type checks with pyright. | `python_lint.yml` |
-| `just test` | Runs the unit tests. Add pytest options after the name, for example `just test -k trace_link`. | `python_tests.yml` |
+| `just test` | Runs the unit tests. Add pytest options after the name, for example `just test -k trace_link`. | - |
+| `just test-fast` | Runs the runtime unit tests with branch coverage, skipping tooling and script tests. | - |
+| `just cov` | Runs the full unit test suite with branch coverage. | `python_tests.yml` |
 | `just test-slow` | Runs the slow tests. They need a network. They build the package as an editable install, as a wheel that has a file left out, and as a wheel whose version does not come from the git tag. They also check that `just proto-check` catches a changed `.proto` file. | - |
 | `just gen-proto` | Generates the protobuf modules in `schema/protobuf/` from the `.proto` files. It needs a network. | - |
 | `just proto-check` | Generates the protobuf modules in a temporary folder and compares them with the committed ones. It writes nothing. | `python_tests.yml` |
