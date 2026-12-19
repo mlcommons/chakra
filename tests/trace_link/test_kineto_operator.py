@@ -50,7 +50,7 @@ def test_repr_method(sample_operator_data):
 
 
 @pytest.mark.parametrize(
-    "category, expected",
+    ("category", "expected"),
     [
         ("cpu_op", True),
         ("user_annotation", True),
@@ -74,7 +74,7 @@ def test_is_cpu_op(category, expected):
     assert operator.is_cpu_op() == expected
 
 
-@pytest.mark.parametrize("name, expected", [("ProfilerStep#3", False), ("aten::add", True)])
+@pytest.mark.parametrize(("name", "expected"), [("ProfilerStep#3", False), ("aten::add", True)])
 def test_is_cpu_op_ignores_profiler_steps_by_name(name, expected):
     """A CPU operator whose name holds 'ProfilerStep' is not simulatable."""
     operator = KinetoOperator({"cat": "cpu_op", "name": name, "ph": "X", "dur": 1, "ts": 1, "tid": 1, "args": {}})
@@ -82,7 +82,7 @@ def test_is_cpu_op_ignores_profiler_steps_by_name(name, expected):
 
 
 @pytest.mark.parametrize(
-    "category, expected",
+    ("category", "expected"),
     [
         ("cuda_runtime", True),
         ("kernel", False),
@@ -106,7 +106,7 @@ def test_is_cuda_runtime_op(category, expected):
 
 
 @pytest.mark.parametrize(
-    "category, expected",
+    ("category", "expected"),
     [
         ("cuda_driver", True),
         ("kernel", False),
@@ -130,7 +130,7 @@ def test_is_cuda_driver_op(category, expected):
 
 
 @pytest.mark.parametrize(
-    "category, expected",
+    ("category", "expected"),
     [
         ("ac2g", True),
         ("kernel", False),
@@ -154,7 +154,7 @@ def test_is_ac2g_op(category, expected):
 
 
 @pytest.mark.parametrize(
-    "category, name, expected",
+    ("category", "name", "expected"),
     [
         ("cuda_driver", "cuLaunchKernel", True),
         ("cuda_driver", "cuLaunchKernelEx", True),
@@ -191,7 +191,7 @@ def test_is_kernel_launch_op(category, name, expected):
 
 
 @pytest.mark.parametrize(
-    "category, expected",
+    ("category", "expected"),
     [
         ("kernel", True),
         ("gpu_memcpy", True),

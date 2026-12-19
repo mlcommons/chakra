@@ -182,7 +182,7 @@ class PyTorchConverter:
             json_node_map (Dict[int, ConverterNode]): Dictionary of JSON nodes to be converted.
             protobuf_node_map (Dict[int, ChakraNode]): Dictionary where the converted Protobuf nodes will be stored.
         """
-        for _, json_node in json_node_map.items():
+        for json_node in json_node_map.values():
             if json_node.op_type in (ConverterNodeType.CPU_OP, ConverterNodeType.METADATA):
                 chakra_node = self.convert_json_to_protobuf_node(json_node_map, protobuf_node_map, json_node)
                 protobuf_node_map[chakra_node.id] = chakra_node
@@ -425,30 +425,48 @@ class PyTorchConverter:
                 last_visited_non_gpu = current_node
                 last_visited_any = current_node
 
-            if json_node.sync_dep:
-                for sync_dep in json_node.sync_dep:
-                    if sync_dep not in current_node.data_deps:
-                        # Found a bug encoding false dependency HTA.
-                        # Compare start times to eliminate false sync dependency. Protobuf start times are not set
-                        # yet, so use the linked timestamps.
-                        prior_node = json_node_map.get(sync_dep)
-                        if (
-                            sync_dep in protobuf_node_map
-                            and prior_node is not None
-                            and prior_node.ts is not None
-                            and json_node.ts is not None
-                            and prior_node.ts < json_node.ts
-                        ):
-                            current_node.data_deps.append(sync_dep)
-                            logging.debug(
-                                f"Node ID {current_node.id} now has an synchonization dependency on Node ID {sync_dep}"
-                            )
-            # Add children to the stack
-            children_chakra_ids = [child.id for child in json_node.children]
-            for child_chakra_id in sorted(children_chakra_ids, reverse=True):
-                child_chakra_node = protobuf_node_map.get(child_chakra_id)
-                if child_chakra_node and child_chakra_node.id not in visited:
-                    stack.append(child_chakra_node)
+            self._add_sync_deps(json_node, current_node, json_node_map, protobuf_node_map)
+            self._push_unvisited_children(json_node, protobuf_node_map, visited, stack)
+
+    def _add_sync_deps(
+        self,
+        json_node: ConverterNode,
+        current_node: ChakraNode,
+        json_node_map: Dict[int, ConverterNode],
+        protobuf_node_map: Dict[int, ChakraNode],
+    ) -> None:
+        if not json_node.sync_dep:
+            return
+        for sync_dep in json_node.sync_dep:
+            if sync_dep not in current_node.data_deps:
+                # Found a bug encoding false dependency HTA.
+                # Compare start times to eliminate false sync dependency. Protobuf start times are not set
+                # yet, so use the linked timestamps.
+                prior_node = json_node_map.get(sync_dep)
+                if (
+                    sync_dep in protobuf_node_map
+                    and prior_node is not None
+                    and prior_node.ts is not None
+                    and json_node.ts is not None
+                    and prior_node.ts < json_node.ts
+                ):
+                    current_node.data_deps.append(sync_dep)
+                    logging.debug(
+                        f"Node ID {current_node.id} now has an synchonization dependency on Node ID {sync_dep}"
+                    )
+
+    def _push_unvisited_children(
+        self,
+        json_node: ConverterNode,
+        protobuf_node_map: Dict[int, ChakraNode],
+        visited: Set[int],
+        stack: List[ChakraNode],
+    ) -> None:
+        children_chakra_ids = [child.id for child in json_node.children]
+        for child_chakra_id in sorted(children_chakra_ids, reverse=True):
+            child_chakra_node = protobuf_node_map.get(child_chakra_id)
+            if child_chakra_node and child_chakra_node.id not in visited:
+                stack.append(child_chakra_node)
 
     def remove_dangling_nodes(self, protobuf_node_map: Dict[int, ChakraNode]) -> Dict[int, ChakraNode]:
         """
@@ -524,7 +542,7 @@ class PyTorchConverter:
                 bool: True if a cycle is detected, False otherwise.
             """
             if node_id in stack:
-                cycle_nodes = " -> ".join([protobuf_node_map[n].name for n in path + [node_id]])
+                cycle_nodes = " -> ".join([protobuf_node_map[n].name for n in [*path, node_id]])
                 err_msg = (
                     f"Cyclic dependency detected: {cycle_nodes}. The conversion failed because a cyclic dependency "
                     f"was detected. Cyclic dependencies should not exist. The input and output traces must form a "
@@ -633,7 +651,6 @@ class PyTorchConverter:
             chakra_node = protobuf_node_map[nid]
             encode_message(protobuf_et, chakra_node)
 
-    # ruff: noqa: C901
     def simulate_execution(
         self,
         json_node_map: Dict[int, ConverterNode],
@@ -720,17 +737,34 @@ class PyTorchConverter:
             for stream_id in completed_streams:
                 del current_gpu_nodes[stream_id]
 
-            for node_id in list(issued_nodes):
-                children_ids = parent_to_children_map.get(node_id, [])
-                for child_id in children_ids:
-                    child_node = protobuf_node_map[child_id]
-                    child_node.data_deps.remove(node_id)
-                    if not child_node.data_deps:
-                        if not json_node_map[child_id].is_gpu_op():
-                            ready_cpu_nodes.append((child_id, child_node))
-                        else:
-                            ready_gpu_nodes.append((child_id, child_node))
+            self._unlock_ready_children(
+                issued_nodes,
+                parent_to_children_map,
+                protobuf_node_map,
+                json_node_map,
+                ready_cpu_nodes,
+                ready_gpu_nodes,
+            )
 
             issued_nodes.clear()
 
         logging.debug("Simulation of Chakra node execution completed.")
+
+    def _unlock_ready_children(
+        self,
+        issued_nodes: Set[int],
+        parent_to_children_map: Dict[int, List[int]],
+        protobuf_node_map: Dict[int, ChakraNode],
+        json_node_map: Dict[int, ConverterNode],
+        ready_cpu_nodes: List[Tuple[int, ChakraNode]],
+        ready_gpu_nodes: List[Tuple[int, ChakraNode]],
+    ) -> None:
+        for node_id in list(issued_nodes):
+            for child_id in parent_to_children_map.get(node_id, []):
+                child_node = protobuf_node_map[child_id]
+                child_node.data_deps.remove(node_id)
+                if not child_node.data_deps:
+                    if not json_node_map[child_id].is_gpu_op():
+                        ready_cpu_nodes.append((child_id, child_node))
+                    else:
+                        ready_gpu_nodes.append((child_id, child_node))
