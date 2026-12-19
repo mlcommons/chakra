@@ -33,5 +33,4 @@ class SampleModel(nn.Module):
         """
         x = self.linear(x)
         x = self.relu(x)
-        x = self.linear2(x)
-        return x
+        return self.linear2(x)

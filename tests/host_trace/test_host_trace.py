@@ -30,7 +30,7 @@ def create_sample_trace(parent_id: int = 0) -> HostTrace:
     return HostTrace({"schema": "1.0.2-chakra.0.0.4", "nodes": nodes})
 
 
-@pytest.mark.parametrize("parent_id, expected_child_id", [(1, 2), (None, None)])
+@pytest.mark.parametrize(("parent_id", "expected_child_id"), [(1, 2), (None, None)])
 def test_children_are_attached(parent_id: int, expected_child_id: int) -> None:
     json_node_map = create_sample_trace(parent_id).nodes
 

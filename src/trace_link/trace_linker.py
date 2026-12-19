@@ -56,8 +56,8 @@ class TraceLinker:
             kineto_tid_cpu_ops_map,
             kineto_correlation_cuda_runtime_map,
             kineto_gpu_ops,
-            kineto_id_arrow_op_map,
-            kineto_id_cuda_launch_op_map,
+            _kineto_id_arrow_op_map,
+            _kineto_id_cuda_launch_op_map,
             kineto_process_start_time,
             kineto_process_end_time,
             kineto_thread_debug,
@@ -631,7 +631,7 @@ class TraceLinker:
     def map_host_to_device_ops(
         self,
         host_ops: List[HostNode],
-        kineto_cpu_ops: List[KinetoOperator],
+        _kineto_cpu_ops: List[KinetoOperator],
         sorted_kineto_cpu_ops: List[KinetoOperator],
         sorted_kineto_cpu_op_ts: List[int],
         kineto_correlation_cuda_runtime_map: Dict[int, KinetoOperator],
@@ -846,7 +846,7 @@ class TraceLinker:
         kineto_op: KinetoOperator,
         cpu_external_id_to_gpu_ops_map: Dict[int, List[KinetoOperator]],
         kineto_rf_id_to_device_op_map: Dict[int, KinetoOperator],
-        kineto_external_id_to_kineto_op_map: Dict[int, KinetoOperator],
+        _kineto_external_id_to_kineto_op_map: Dict[int, KinetoOperator],
     ) -> Tuple[List[KinetoOperator], int, int, int, Optional[int]]:
         """
         Link a Chakra host operator to its corresponding Kineto operator and any associated GPU operators.

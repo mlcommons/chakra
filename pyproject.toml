@@ -61,7 +61,7 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["I", "B", "E", "D", "F", "SIM", "W", "C90", "EXE"]
+select = ["I", "B", "E", "D", "F", "SIM", "W", "C90", "EXE", "PT", "PERF", "RET", "RUF", "ARG"]
 ignore = [
     "D407", # Missing dashed underline after section
     "D203", # conflicts with D211
@@ -83,24 +83,28 @@ ignore = [
 indent-style = "space"
 
 [tool.pyright]
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
+pythonVersion = "3.11"
 exclude = [
     "**/__pycache__",
     "**/build/",
     "schema/protobuf/*_pb2.py", # generated
     "setup.py",
-    "src/third_party/utils/protolib.py",
 ]
 reportMissingImports = false
+executionEnvironments = [
+    { root = "src", reportMissingImports = true },
+    { root = "scripts", reportMissingImports = true },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers"
+markers = ["slow: tests that build packages or invoke network/protoc"]
 
 [tool.vulture]
-ignore_names = ["mock_process_thread"]
-min_confidence = 100
+min_confidence = 80
 
 # Developer environment for uv (`uv sync`).
 [dependency-groups]

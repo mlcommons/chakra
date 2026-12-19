@@ -21,10 +21,13 @@ def test_a_stream_that_is_not_a_terminal_gets_nothing():
 
 
 def test_an_exception_in_the_loop_ends_the_line(tty):
-    with pytest.raises(ValueError, match="item 2"):
+    def run_loop():
         for item in progress([1, 2, 3, 4, 5], "Label", stream=tty, interval=0):
             if item == 2:
                 raise ValueError("item 2")
+
+    with pytest.raises(ValueError, match="item 2"):
+        run_loop()
     assert tty.getvalue() == "\rLabel: 20% (1/5)\n"
 
 
