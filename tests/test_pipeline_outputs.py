@@ -18,12 +18,14 @@ from typing import Any, Dict, Iterator, List, Optional
 from unittest.mock import patch
 
 import pytest
-from chakra.schema.protobuf.et_def_pb2 import GlobalMetadata, Node
+from chakra.schema.protobuf.et_def_pb2 import AttributeProto, GlobalMetadata, Node
 from chakra.src.converter.pytorch_converter import PyTorchConverter
 from chakra.src.host_trace.trace import HostTrace
-from chakra.src.third_party.utils.protolib import decodeMessage, openFileRd
+from chakra.src.third_party.utils.protolib import decodeMessage, encodeMessage, openFileRd
 from chakra.src.trace_link.trace_linker import TraceLinker
 from google.protobuf.json_format import MessageToDict
+
+from tests.invariants import assert_valid_et_trace
 
 DATA = Path(__file__).resolve().parent / "data"
 REFERENCES = DATA / "reference_outputs.tar.gz"
@@ -147,6 +149,7 @@ def test_trace_without_profiler_step_links(work: Path, linked: Path) -> None:
 
 def test_linked_trace_converts_to_the_reference_et(work: Path, linked: Path) -> None:
     out = _convert(linked, work / "out" / "linked.0.et")
+    assert_valid_et_trace(out, require_data_deps=True)
     diff = first_differences(decode_et(out), decode_et(work / "references" / "simple_onerank" / "linked.0.et"))
     assert not diff, "chakra_converter output on the linked trace differs from the reference:\n" + "\n".join(diff)
 
@@ -158,8 +161,75 @@ def test_linked_trace_converts_to_the_reference_et(work: Path, linked: Path) -> 
 )
 def test_raw_host_trace_converts_to_the_reference_et(work: Path, source: str, reference: str) -> None:
     out = _convert(work / source, work / "out" / f"{reference.replace('/', '_')}")
+    assert_valid_et_trace(out, require_data_deps=True)
     diff = first_differences(decode_et(out), decode_et(work / "references" / reference))
     assert not diff, f"chakra_converter output on {source} differs from the reference:\n" + "\n".join(diff)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "simple_onerank/linked.0.et",
+        "simple_onerank/host.0.et",
+        "1.0.2-chakra.0.0.4/host.et",
+    ],
+)
+def test_reference_et_traces_satisfy_invariants(work: Path, reference: str) -> None:
+    summary = assert_valid_et_trace(work / "references" / reference, require_data_deps=True)
+    assert len(summary.nodes) > 0
+
+
+def _write_et(path: Path, nodes: list[Node], metadata: GlobalMetadata | None = None) -> Path:
+    meta = GlobalMetadata(version="0.0.4") if metadata is None else metadata
+    with open(path, "wb") as out:
+        encodeMessage(out, meta)
+        for node in nodes:
+            encodeMessage(out, node)
+    return path
+
+
+def test_assert_valid_et_trace_rejects_cyclic_data_deps(tmp_path: Path) -> None:
+    two_cycle = _write_et(
+        tmp_path / "two_cycle.et",
+        [Node(id=1, name="a", data_deps=[2]), Node(id=2, name="b", data_deps=[1])],
+    )
+    with pytest.raises(AssertionError, match="cycle"):
+        assert_valid_et_trace(two_cycle)
+
+    self_loop = _write_et(tmp_path / "self_loop.et", [Node(id=1, name="self", data_deps=[1])])
+    with pytest.raises(AssertionError, match="cycle"):
+        assert_valid_et_trace(self_loop)
+
+
+def test_assert_valid_et_trace_rejects_dangling_deps(tmp_path: Path) -> None:
+    dangling_data = _write_et(tmp_path / "dangling_data.et", [Node(id=1, name="a", data_deps=[99])])
+    with pytest.raises(AssertionError, match="dangling data_deps"):
+        assert_valid_et_trace(dangling_data)
+
+    dangling_ctrl = _write_et(tmp_path / "dangling_ctrl.et", [Node(id=1, name="a", ctrl_deps=[99])])
+    with pytest.raises(AssertionError, match="dangling ctrl_deps"):
+        assert_valid_et_trace(dangling_ctrl)
+
+
+def test_assert_valid_et_trace_rejects_duplicate_ids_and_empty_attr_names(tmp_path: Path) -> None:
+    dup = _write_et(tmp_path / "dup.et", [Node(id=1, name="a"), Node(id=1, name="b")])
+    with pytest.raises(AssertionError, match="duplicate node ids"):
+        assert_valid_et_trace(dup)
+
+    empty_node_attr = _write_et(
+        tmp_path / "empty_node_attr.et",
+        [Node(id=1, name="a", attr=[AttributeProto(name="", int64_val=1)])],
+    )
+    with pytest.raises(AssertionError, match="empty name"):
+        assert_valid_et_trace(empty_node_attr)
+
+    empty_meta_attr = _write_et(
+        tmp_path / "empty_meta_attr.et",
+        [Node(id=1, name="a")],
+        metadata=GlobalMetadata(version="0.0.4", attr=[AttributeProto(name="", string_val="x")]),
+    )
+    with pytest.raises(AssertionError, match="empty attribute name"):
+        assert_valid_et_trace(empty_meta_attr)
 
 
 def test_linking_does_not_modify_the_parsed_host_trace(work: Path, tmp_path: Path) -> None:
@@ -372,7 +442,7 @@ def _regenerate() -> None:
         _convert(out / "simple_onerank" / "linked.0.json", out / "simple_onerank" / "linked.0.et")
         _convert(host, out / "simple_onerank" / "host.0.et")
         _convert(v102, out / "1.0.2-chakra.0.0.4" / "host.et")
-        for name in OUTPUTS + ("README.txt",):
+        for name in (*OUTPUTS, "README.txt"):
             _extract(REFERENCES, f"reference_outputs/{name}", root / "old" / name)
         paragraphs = (root / "old" / "README.txt").read_text().split("\n\n")
         starts = ("Recorded with", "Regenerated on")
