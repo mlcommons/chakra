@@ -215,21 +215,34 @@ run_trace_set() {
         PyTorch --input "${linked}" --output "${et_out}"
     check_logs "${set}_${pass}_converter" "${LOGS}/${set}_${pass}_converter.log" "${debug_log}"
     [[ -s "${et_out}" ]] || fail "${set}: converter did not produce ${et_out}"
-    "${VPY}" -I - "${et_out}" <<'EOF' || fail "${set}: converted .et does not decode or has no nodes"
+    "${VPY}" -I - "${et_out}" <<'EOF' || fail "${set}: converted .et failed structural checks"
 import sys
 
 from chakra.schema.protobuf.et_def_pb2 import GlobalMetadata, Node
 from chakra.src.third_party.utils.protolib import decodeMessage, openFileRd
 
 et = openFileRd(sys.argv[1])
-metadata = GlobalMetadata()
-assert decodeMessage(et, metadata), "could not read the GlobalMetadata header"
-nodes = 0
-node = Node()
-while decodeMessage(et, node):
-    nodes += 1
-assert nodes > 0, "the .et file contains 0 nodes"
-print(f"ok: .et decodes, {nodes} nodes")
+try:
+    metadata = GlobalMetadata()
+    assert decodeMessage(et, metadata), "could not read the GlobalMetadata header"
+    node_ids = set()
+    data_deps = []
+    node = Node()
+    while decodeMessage(et, node):
+        assert node.id not in node_ids, f"duplicate node id: {node.id}"
+        node_ids.add(node.id)
+        data_deps.extend(node.data_deps)
+finally:
+    et.close()
+
+assert len(node_ids) > 0, "the .et file contains 0 nodes"
+total_data_deps = len(data_deps)
+assert total_data_deps > 0, "the .et file contains 0 data_deps edges"
+dangling_data_deps = [dep for dep in data_deps if dep not in node_ids]
+assert not dangling_data_deps, (
+    f"the .et file contains {len(dangling_data_deps)} dangling data_deps (first: {dangling_data_deps[:5]})"
+)
+print(f"ok: .et decodes, {len(node_ids)} nodes, {total_data_deps} data_deps")
 EOF
 
     # The jsonizer is the only tool that uses google.protobuf.json_format.
