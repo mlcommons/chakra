@@ -1,5 +1,8 @@
+import copy
+import json
 import logging
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from chakra.src.host_trace.errors import HostTraceError
@@ -10,96 +13,212 @@ from chakra.src.host_trace.trace import HostTrace
 from chakra.src.trace_link.kineto_operator import KinetoOperator
 from chakra.src.trace_link.trace_linker import TraceLinker
 from chakra.src.trace_link.unique_id_assigner import UniqueIdAssigner
-from hta.analyzers.critical_path_analysis import CPEdgeType, CPGraph
+from hta.analyzers.critical_path_analysis import CPEdgeType
 
 
 @pytest.fixture
-def trace_linker():
+def trace_linker() -> TraceLinker:
     return TraceLinker()
 
 
-def test_initialization(trace_linker):
+def _install_fake_hta(monkeypatch: pytest.MonkeyPatch, analysis_result, raw_events=None, error=None) -> None:
+    class FakeTraceAnalysis:
+        def __init__(self, trace_dir: str, trace_files: dict) -> None:
+            self.trace_dir = trace_dir
+            self.trace_files = trace_files
+            self.t = SimpleNamespace(get_raw_trace_for_one_rank=self._raw_trace)
+
+        def _raw_trace(self, rank: int) -> dict:
+            assert rank in self.trace_files
+            return {"traceEvents": raw_events or {}}
+
+        def critical_path_analysis(self, rank: int, annotation: str, instance_id: int):
+            assert rank in self.trace_files
+            assert annotation
+            assert instance_id >= 0
+            if error is not None:
+                raise error
+            return analysis_result
+
+    monkeypatch.setattr("chakra.src.trace_link.trace_linker.TraceAnalysis", FakeTraceAnalysis)
+
+
+def _fake_cp_graph(edges: list[tuple[CPEdgeType, int, int]]) -> SimpleNamespace:
+    edge_objs = [SimpleNamespace(type=edge_type, pair=(src, dst)) for edge_type, src, dst in edges]
+    return SimpleNamespace(
+        critical_path_edges_set=edge_objs,
+        get_events_for_edge=lambda edge: edge.pair,
+    )
+
+
+def test_initialization(trace_linker: TraceLinker) -> None:
     assert isinstance(trace_linker.id_assigner, UniqueIdAssigner)
 
 
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.construct_et_plus_data")
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.add_thread_and_process_annotations")
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.map_host_to_device_ops")
-def test_link_traces(mock_map_ops, mock_add_annotations, mock_construct_et_plus, trace_linker):
-    mock_add_annotations.return_value = ([], [], [])
-    mock_map_ops.return_value = ({}, {}, {}, {}, {})
-    mock_construct_et_plus.return_value = {}
+def test_link_traces_builds_linked_graph_without_mutating_host_trace(
+    trace_linker: TraceLinker, make_trace_data, make_node, make_kineto_event
+) -> None:
+    raw_host = make_trace_data(
+        nodes=[
+            make_node(1, PROCESS_ANNOTATION, 1),
+            make_node(2, THREAD_ANNOTATION, 1),
+            make_node(3, "nccl:_all_gather_base", 2),
+            make_node(4, "aten::mm", 2),
+            make_node(5, "aten::item", 2),
+        ]
+    )
+    snapshot = copy.deepcopy(raw_host)
+    host_ops = trace_linker.collect_host_ops(HostTrace(raw_host))
 
-    host_ops = [MagicMock(spec=HostNode)]
-    kineto_cpu_ops = [MagicMock(spec=KinetoOperator)]
-    sorted_kineto_cpu_ops = [MagicMock(spec=KinetoOperator)]
-    sorted_kineto_cpu_op_ts = [100]
-    kineto_correlation_cuda_runtime_map = {1: MagicMock(spec=KinetoOperator)}
-    kineto_rf_id_to_kineto_op_map = {1: MagicMock(spec=KinetoOperator)}
-    kineto_gpu_ops = [MagicMock(spec=KinetoOperator)]
-    kineto_thread_info = {1: (100, 200)}
-    kineto_process_start_time = 50
-    kineto_process_end_time = 300
-    kineto_external_id_to_kineto_op_map = {1: MagicMock(spec=KinetoOperator)}
+    cpu_ag = KinetoOperator(
+        make_kineto_event("nccl:_all_gather_base", cat="cpu_op", ts=100, dur=40, tid=10, external_id=30, rf_id=3)
+    )
+    cpu_mm = KinetoOperator(
+        make_kineto_event("aten::mm", cat="cpu_op", ts=150, dur=30, tid=10, external_id=40, rf_id=4)
+    )
+    cpu_item = KinetoOperator(
+        make_kineto_event("aten::item", cat="cpu_op", ts=320, dur=10, tid=20, external_id=50, rf_id=5)
+    )
+    cpu_item.inter_thread_dep = 4
 
-    trace_linker.link_traces(
-        {"nodes": []},
-        host_ops,
-        kineto_cpu_ops,
-        sorted_kineto_cpu_ops,
-        sorted_kineto_cpu_op_ts,
-        kineto_correlation_cuda_runtime_map,
-        kineto_rf_id_to_kineto_op_map,
-        kineto_gpu_ops,
-        kineto_thread_info,
-        kineto_process_start_time,
-        kineto_process_end_time,
-        kineto_external_id_to_kineto_op_map,
+    launch_ag = KinetoOperator(
+        make_kineto_event(
+            "cudaLaunchKernel", cat="cuda_runtime", ts=110, dur=5, tid=10, external_id=30, correlation=101
+        )
+    )
+    launch_mm = KinetoOperator(
+        make_kineto_event(
+            "cudaLaunchKernel", cat="cuda_runtime", ts=160, dur=5, tid=10, external_id=40, correlation=102
+        )
     )
 
-    mock_add_annotations.assert_called_once()
-    mock_map_ops.assert_called_once()
-    mock_construct_et_plus.assert_called_once()
+    gpu_ag = KinetoOperator(
+        make_kineto_event(
+            "ncclDevKernel_AllGather_RING_LL",
+            cat="kernel",
+            ts=120,
+            dur=50,
+            tid=23,
+            external_id=30,
+            stream=23,
+            correlation=101,
+            pg_name="tp",
+        )
+    )
+    gpu_mm = KinetoOperator(
+        make_kineto_event(
+            "ampere_sgemm",
+            cat="kernel",
+            ts=200,
+            dur=40,
+            tid=7,
+            external_id=40,
+            stream=7,
+            correlation=102,
+        )
+    )
+    gpu_mm.stream_wait_dep.append(gpu_ag)
+    gpu_mm.sync_dep.append(cpu_item)
+
+    kineto_cpu_ops = [cpu_ag, cpu_mm, cpu_item]
+    sorted_cpu_ops = sorted(kineto_cpu_ops, key=lambda op: op.timestamp)
+    sorted_cpu_ts = [op.timestamp for op in sorted_cpu_ops]
+
+    linked = trace_linker.link_traces(
+        raw_host,
+        host_ops,
+        kineto_cpu_ops,
+        sorted_cpu_ops,
+        sorted_cpu_ts,
+        {101: launch_ag, 102: launch_mm},
+        {3: cpu_ag, 4: cpu_mm, 5: cpu_item},
+        [gpu_ag, gpu_mm],
+        {10: (100, 180), 20: (320, 330)},
+        100,
+        330,
+        {30: cpu_ag, 40: cpu_mm, 50: cpu_item},
+    )
+
+    assert raw_host == snapshot
+    nodes_by_name = {node["name"]: node for node in linked["nodes"]}
+    assert set(nodes_by_name) == {
+        PROCESS_ANNOTATION,
+        THREAD_ANNOTATION,
+        "nccl:_all_gather_base",
+        "aten::mm",
+        "aten::item",
+        "ncclDevKernel_AllGather_RING_LL",
+        "ampere_sgemm",
+    }
+
+    ag_host = nodes_by_name["nccl:_all_gather_base"]
+    mm_host = nodes_by_name["aten::mm"]
+    item_host = nodes_by_name["aten::item"]
+    ag_kernel = nodes_by_name["ncclDevKernel_AllGather_RING_LL"]
+    mm_kernel = nodes_by_name["ampere_sgemm"]
+
+    assert ag_host["ts"] == 100
+    assert ag_host["inclusive_dur"] == 40
+    assert mm_host["ts"] == 150
+    assert item_host["inter_thread_dep"] == mm_host["id"]
+    assert ag_kernel["ctrl_deps"] == ag_host["id"]
+    assert ag_kernel["pg_name"] == "tp"
+    assert ag_kernel["stream"] == 23
+    assert mm_kernel["ctrl_deps"] == mm_host["id"]
+    assert "pg_name" not in mm_kernel
+    assert mm_kernel["sync_dep"] == [ag_kernel["id"]]
+    assert item_host["sync_dep"] == [mm_kernel["id"]]
+    assert all("stream_wait_dep" not in node for node in linked["nodes"])
 
 
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.find_last_cpu_node_before_timestamp")
-def test_process_thread_inter_thread_order(mock_find_last, trace_linker):
-    mock_op1 = MagicMock(spec=KinetoOperator)
-    mock_op1.timestamp = 100
-    mock_op1.inclusive_dur = 50
-    mock_op1.tid = 1
-    mock_op1.name = "op1"
-    mock_op1.rf_id = 1
+def test_process_thread_inter_thread_order_groups_by_gap_threshold(
+    trace_linker: TraceLinker, make_kineto_event
+) -> None:
+    t1_op1 = KinetoOperator(make_kineto_event("t1_op1", ts=100, dur=20, tid=1, rf_id=10))
+    t1_op2 = KinetoOperator(make_kineto_event("t1_op2", ts=400, dur=20, tid=1, rf_id=11))
+    t2_op1 = KinetoOperator(make_kineto_event("t2_op1", ts=150, dur=30, tid=2, rf_id=20))
+    t2_op2 = KinetoOperator(make_kineto_event("t2_op2", ts=200, dur=20, tid=2, rf_id=21))
+    t2_op3 = KinetoOperator(make_kineto_event("t2_op3", ts=500, dur=20, tid=2, rf_id=22))
 
-    mock_op2 = MagicMock(spec=KinetoOperator)
-    mock_op2.timestamp = 200
-    mock_op2.inclusive_dur = 50
-    mock_op2.tid = 1
-    mock_op2.name = "op2"
-    mock_op2.rf_id = 2
+    ops_by_tid = {1: [t1_op1, t1_op2], 2: [t2_op3, t2_op1, t2_op2]}
+    trace_linker.process_thread_inter_thread_order(2, ops_by_tid[2], ops_by_tid, threshold=100)
 
-    ops_by_tid = {1: [mock_op1, mock_op2]}
-    trace_linker.process_thread_inter_thread_order(1, [mock_op1, mock_op2], ops_by_tid, 1000)
-
-    mock_find_last.assert_called()
+    assert t2_op1.inter_thread_dep == 10
+    assert t2_op2.inter_thread_dep == 10
+    assert t2_op3.inter_thread_dep == 11
 
 
-@patch("concurrent.futures.Future.result")
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.process_thread_inter_thread_order")
-def test_enforce_inter_thread_order_exception(mock_process_thread, mock_future_result, trace_linker):
-    mock_future_result.side_effect = Exception("Test Exception")
-    kineto_tid_cpu_ops_map = {1: [MagicMock(spec=KinetoOperator)]}
+def test_enforce_inter_thread_order_across_threads(trace_linker: TraceLinker, make_kineto_event) -> None:
+    t1_early = KinetoOperator(make_kineto_event("t1_early", ts=100, dur=10, tid=1, rf_id=1))
+    t1_late = KinetoOperator(make_kineto_event("t1_late", ts=2000, dur=10, tid=1, rf_id=2))
+    t2_mid = KinetoOperator(make_kineto_event("t2_mid", ts=500, dur=10, tid=2, rf_id=3))
 
-    with pytest.raises(Exception, match="Test Exception"):
-        trace_linker.enforce_inter_thread_order(kineto_tid_cpu_ops_map)
+    result = trace_linker.enforce_inter_thread_order({1: [t1_early, t1_late], 2: [t2_mid]}, threshold=1000)
+
+    assert result[1][0].inter_thread_dep is None
+    assert result[2][0].inter_thread_dep == 1
+    assert result[1][1].inter_thread_dep == 3
+
+
+def test_enforce_inter_thread_order_propagates_worker_exception(
+    trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch, make_kineto_event
+) -> None:
+    def boom(*_args, **_kwargs) -> None:
+        raise RuntimeError("inter-thread worker failed")
+
+    monkeypatch.setattr(trace_linker, "process_thread_inter_thread_order", boom)
+    op = KinetoOperator(make_kineto_event("op", ts=10, dur=5, tid=1, rf_id=1))
+
+    with pytest.raises(RuntimeError, match="inter-thread worker failed"):
+        trace_linker.enforce_inter_thread_order({1: [op]})
 
 
 @pytest.mark.parametrize(
-    "trace_events, critical_path_edges, expected_result",
+    ("trace_events", "edges", "expected_result"),
     [
         (
             {0: {"args": {"External id": 1}, "name": "event_0"}, 1: {"args": {"External id": 2}, "name": "event_1"}},
-            [(0, 1)],
+            [(CPEdgeType.SYNC_DEPENDENCY, 0, 1)],
             {2: [1]},
         ),
         (
@@ -108,7 +227,7 @@ def test_enforce_inter_thread_order_exception(mock_process_thread, mock_future_r
                 1: {"args": {"External id": 2}, "name": "event_1"},
                 2: {"args": {"External id": 3}, "name": "event_2"},
             },
-            [(0, 2), (1, 2)],
+            [(CPEdgeType.SYNC_DEPENDENCY, 0, 2), (CPEdgeType.SYNC_DEPENDENCY, 1, 2)],
             {3: [1, 2]},
         ),
         (
@@ -117,509 +236,403 @@ def test_enforce_inter_thread_order_exception(mock_process_thread, mock_future_r
                 1: {"args": {"External id": 2}, "name": "event_1"},
                 2: {"args": {}, "name": "event_2"},
             },
-            [(0, 1), (1, 2)],
+            [(CPEdgeType.SYNC_DEPENDENCY, 0, 1), (CPEdgeType.SYNC_DEPENDENCY, 1, 2)],
             {2: [1]},
+        ),
+        (
+            {
+                0: {"args": {"External id": 5}, "name": "same_ext_start"},
+                1: {"args": {"External id": 5}, "name": "same_ext_end"},
+                2: {"args": {"External id": 6}, "name": "non_sync_end"},
+            },
+            [(CPEdgeType.SYNC_DEPENDENCY, 0, 1), (CPEdgeType.DEPENDENCY, 0, 2)],
+            {},
         ),
     ],
 )
-@patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
-@patch("hta.trace_analysis.Trace")
 def test_load_sync_dependencies_success(
-    mock_trace, mock_critical_path_analysis, trace_linker, trace_events, critical_path_edges, expected_result
-):
-    # Mock the Trace instance and its methods
-    mock_trace_instance = mock_trace.return_value
-    mock_trace_instance.is_parsed = True
-    mock_trace_instance.get_raw_trace_for_one_rank.return_value = {"traceEvents": trace_events}
-    mock_cp_graph = MagicMock(spec=CPGraph)
-    mock_cp_graph.critical_path_edges_set = [MagicMock(type=CPEdgeType.SYNC_DEPENDENCY) for _ in critical_path_edges]
-    mock_cp_graph.get_events_for_edge.side_effect = critical_path_edges
-    mock_critical_path_analysis.return_value = (mock_cp_graph, True)
-
-    # Call the method
-    result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
-
-    # Assert the expected result
-    assert result == expected_result
+    trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch, trace_events, edges, expected_result
+) -> None:
+    _install_fake_hta(monkeypatch, (_fake_cp_graph(edges), True), raw_events=trace_events)
+    assert trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0) == expected_result
 
 
-@patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
-@patch("hta.trace_analysis.Trace")
-def test_load_sync_dependencies_failure(mock_trace, mock_critical_path_analysis, trace_linker):
-    # Mock the Trace instance and its methods to return failure
-    mock_trace_instance = mock_trace.return_value
-    mock_trace_instance.is_parsed = True
-    mock_cp_graph = MagicMock(spec=CPGraph)
-    mock_cp_graph.critical_path_edges_set = []
-    mock_critical_path_analysis.return_value = (mock_cp_graph, False)
-
-    # Call the method
-    result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
-
-    # Assert the expected result
-    assert result == {}
+def test_load_sync_dependencies_failure(trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_hta(monkeypatch, (_fake_cp_graph([]), False))
+    assert trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0) == {}
 
 
-@patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
-@patch("hta.trace_analysis.Trace")
-def test_load_sync_dependencies_without_annotation(mock_trace, mock_critical_path_analysis, trace_linker, caplog):
-    # HTA returns None, not a (graph, success) pair, when the trace has no event for the annotation.
-    mock_trace.return_value.is_parsed = True
-    mock_critical_path_analysis.return_value = None
-
+def test_load_sync_dependencies_without_annotation(
+    trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    _install_fake_hta(monkeypatch, None)
     with caplog.at_level(logging.WARNING):
         result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
-
     assert result == {}
     assert "ProfilerStep" in caplog.text
 
 
-@patch("hta.trace_analysis.TraceAnalysis.critical_path_analysis")
-@patch("hta.trace_analysis.Trace")
-def test_load_sync_dependencies_missing_external_id(mock_trace, mock_critical_path_analysis, trace_linker):
-    # Mock the Trace instance and its methods
-    mock_trace_instance = mock_trace.return_value
-    mock_trace_instance.is_parsed = True
-    mock_trace_instance.get_raw_trace_for_one_rank.return_value = {
-        "traceEvents": {0: {"args": {"External id": 1}}, 1: {"args": {}}}
-    }
-    mock_cp_graph = MagicMock(spec=CPGraph)
-    mock_cp_graph.critical_path_edges_set = [MagicMock(type=CPEdgeType.SYNC_DEPENDENCY)]
-    mock_cp_graph.get_events_for_edge.return_value = (0, 1)
-    mock_critical_path_analysis.return_value = (mock_cp_graph, True)
-
-    # Call the method
-    result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
-
-    # Assert the expected result
+def test_load_sync_dependencies_handles_invalid_graph_value_error(
+    trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    _install_fake_hta(monkeypatch, None, error=ValueError("invalid cp graph"))
+    with caplog.at_level(logging.ERROR):
+        result = trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0)
     assert result == {}
+    assert "invalid cp graph" in caplog.text
+
+
+def test_load_sync_dependencies_missing_external_id(trace_linker: TraceLinker, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw_events = {0: {"args": {"External id": 1}, "name": "s"}, 1: {"args": {}, "name": "e"}}
+    _install_fake_hta(monkeypatch, (_fake_cp_graph([(CPEdgeType.SYNC_DEPENDENCY, 0, 1)]), True), raw_events=raw_events)
+    assert trace_linker.load_sync_dependencies(0, "kineto_file.json", "ProfilerStep", 0) == {}
+
+
+def test_process_thread_sync_dep_populates_start_op_sync_dep(trace_linker: TraceLinker, make_kineto_event) -> None:
+    start_gpu_1 = KinetoOperator(make_kineto_event("kernel_1", cat="kernel", ts=100, dur=40, tid=7, external_id=10))
+    start_gpu_2 = KinetoOperator(make_kineto_event("kernel_2", cat="kernel", ts=110, dur=30, tid=7, external_id=11))
+    sync_wait = KinetoOperator(
+        make_kineto_event("cudaStreamSynchronize", cat="cuda_runtime", ts=150, tid=1, external_id=20)
+    )
+    cpu_before = KinetoOperator(make_kineto_event("aten::before", cat="cpu_op", ts=120, tid=1, external_id=15))
+    cpu_next = KinetoOperator(make_kineto_event("aten::item", cat="cpu_op", ts=200, tid=1, external_id=25))
+    cpu_later = KinetoOperator(make_kineto_event("aten::later", cat="cpu_op", ts=300, tid=1, external_id=30))
+
+    sorted_cpu_ops = [cpu_before, cpu_next, cpu_later]
+    sorted_cpu_ts = [op.timestamp for op in sorted_cpu_ops]
+    ext_map = {10: start_gpu_1, 11: start_gpu_2, 20: sync_wait, 15: cpu_before, 25: cpu_next, 30: cpu_later}
+    sync_deps = {20: [10, 11, 999]}
+
+    trace_linker.process_thread_sync_dep(ext_map, sorted_cpu_ops, sorted_cpu_ts, 1, [sync_wait, cpu_before], sync_deps)
+
+    assert start_gpu_1.sync_dep == [cpu_next]
+    assert start_gpu_2.sync_dep == [cpu_next]
+    assert cpu_before.sync_dep == []
+    assert cpu_next.sync_dep == []
+
+
+def test_process_thread_sync_dep_skips_when_no_later_cpu_op(trace_linker: TraceLinker, make_kineto_event) -> None:
+    start_gpu = KinetoOperator(make_kineto_event("kernel_1", cat="kernel", ts=100, tid=7, external_id=10))
+    sync_wait = KinetoOperator(
+        make_kineto_event("cudaStreamSynchronize", cat="cuda_runtime", ts=500, tid=1, external_id=20)
+    )
+    cpu_before = KinetoOperator(make_kineto_event("aten::before", cat="cpu_op", ts=120, tid=1, external_id=15))
+
+    trace_linker.process_thread_sync_dep(
+        {10: start_gpu, 20: sync_wait},
+        [cpu_before],
+        [cpu_before.timestamp],
+        1,
+        [sync_wait],
+        {20: [10]},
+    )
+    assert start_gpu.sync_dep == []
+
+
+def test_enforce_sync_dep_wires_dependencies_across_threads(trace_linker: TraceLinker, make_kineto_event) -> None:
+    start_gpu = KinetoOperator(make_kineto_event("kernel_1", cat="kernel", ts=100, tid=7, external_id=10))
+    sync_wait = KinetoOperator(
+        make_kineto_event("cudaDeviceSynchronize", cat="cuda_runtime", ts=150, tid=2, external_id=20)
+    )
+    cpu_after = KinetoOperator(make_kineto_event("aten::next", cat="cpu_op", ts=200, tid=2, external_id=25))
+
+    trace_linker.enforce_sync_dep(
+        {10: start_gpu, 20: sync_wait, 25: cpu_after},
+        [cpu_after],
+        [cpu_after.timestamp],
+        {2: [sync_wait, cpu_after], 7: [start_gpu]},
+        {20: [10]},
+    )
+
+    assert start_gpu.sync_dep == [cpu_after]
 
 
 @pytest.mark.parametrize(
-    "sync_deps, current_tid, ops_by_tid, expected_sync_deps",
+    ("op_ts", "cpu_timestamps", "expected_index"),
     [
-        (
-            {1: [10, 20], 2: [30, 40]},
-            1,
-            {
-                1: [KinetoOperator({"external_id": 1}), KinetoOperator({"external_id": 2})],
-                2: [KinetoOperator({"external_id": 3})],
-            },
-            {1: [10, 20], 2: [30, 40]},
-        ),
-        (
-            {1: [10], 2: [20, 30], 3: [40]},
-            2,
-            {
-                1: [KinetoOperator({"external_id": 1})],
-                2: [KinetoOperator({"external_id": 2}), KinetoOperator({"external_id": 3})],
-            },
-            {2: [20, 30], 3: [40]},
-        ),
-        (
-            {},
-            1,
-            {
-                1: [KinetoOperator({"external_id": 1}), KinetoOperator({"external_id": 2})],
-            },
-            {},
-        ),
-    ],
-)
-def test_process_thread_sync_dep(sync_deps, current_tid, ops_by_tid, expected_sync_deps, trace_linker):
-    trace_linker.process_thread_sync_dep({}, ops_by_tid, [], current_tid, ops_by_tid[current_tid], sync_deps)
-
-    for op in ops_by_tid.get(current_tid, []):
-        assert op.sync_dep == expected_sync_deps.get(op.external_id, [])
-
-
-@pytest.mark.parametrize(
-    "op, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts, expected_result",
-    [
-        # Case 1: One operator after the given timestamp
-        (
-            MagicMock(spec=KinetoOperator, timestamp=100),
-            [MagicMock(spec=KinetoOperator, timestamp=50), MagicMock(spec=KinetoOperator, timestamp=150)],
-            [50, 150],
-            1,  # index of the expected result in sorted_kineto_cpu_ops
-        ),
-        # Case 2: Multiple operators after the given timestamp
-        (
-            MagicMock(spec=KinetoOperator, timestamp=100),
-            [
-                MagicMock(spec=KinetoOperator, timestamp=50),
-                MagicMock(spec=KinetoOperator, timestamp=150),
-                MagicMock(spec=KinetoOperator, timestamp=200),
-            ],
-            [50, 150, 200],
-            1,  # index of the expected result in sorted_kineto_cpu_ops
-        ),
-        # Case 3: No operators after the given timestamp
-        (
-            MagicMock(spec=KinetoOperator, timestamp=100),
-            [MagicMock(spec=KinetoOperator, timestamp=50), MagicMock(spec=KinetoOperator, timestamp=75)],
-            [50, 75],
-            None,  # No result expected
-        ),
-        # Case 4: Operator with exact timestamp
-        (
-            MagicMock(spec=KinetoOperator, timestamp=100),
-            [
-                MagicMock(spec=KinetoOperator, timestamp=50),
-                MagicMock(spec=KinetoOperator, timestamp=100),
-                MagicMock(spec=KinetoOperator, timestamp=150),
-            ],
-            [50, 100, 150],
-            2,  # index of the expected result in sorted_kineto_cpu_ops
-        ),
-        # Case 5: Empty list of operators
-        (
-            MagicMock(spec=KinetoOperator, timestamp=100),
-            [],
-            [],
-            None,  # No result expected
-        ),
+        (100, [50, 150], 1),
+        (100, [50, 150, 200], 1),
+        (100, [50, 75], None),
+        (100, [50, 100, 150], 2),
+        (100, [], None),
     ],
 )
 def test_find_closest_start_kineto_op(
-    op, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts, expected_result, trace_linker
-):
-    result = trace_linker.find_closest_start_kineto_op(op, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts)
-    if expected_result is not None:
-        assert result == sorted_kineto_cpu_ops[expected_result]
+    trace_linker: TraceLinker, op_ts: int, cpu_timestamps: list[int], expected_index
+) -> None:
+    op = KinetoOperator({"ts": op_ts})
+    sorted_cpu_ops = [KinetoOperator({"ts": ts, "name": f"cpu_{ts}"}) for ts in cpu_timestamps]
+    result = trace_linker.find_closest_start_kineto_op(op, sorted_cpu_ops, cpu_timestamps)
+    if expected_index is not None:
+        assert result is sorted_cpu_ops[expected_index]
     else:
         assert result is None
 
 
 @pytest.mark.parametrize(
-    "ops_by_tid, exclude_tid, timestamp, expected_result",
+    ("exclude_tid", "timestamp", "expected_rf_id"),
     [
-        (
-            {
-                1: [MagicMock(spec=KinetoOperator, timestamp=100, category="cpu_op", rf_id=1)],
-                2: [
-                    MagicMock(spec=KinetoOperator, timestamp=150, category="cpu_op", rf_id=2),
-                    MagicMock(spec=KinetoOperator, timestamp=200, category="cpu_op", rf_id=3),
-                ],
-            },
-            1,
-            175,
-            2,
-        ),
-        (
-            {
-                1: [MagicMock(spec=KinetoOperator, timestamp=100, category="cpu_op", rf_id=1)],
-                2: [
-                    MagicMock(spec=KinetoOperator, timestamp=150, category="cpu_op", rf_id=2),
-                    MagicMock(spec=KinetoOperator, timestamp=200, category="cpu_op", rf_id=3),
-                ],
-            },
-            2,
-            125,
-            1,
-        ),
-        (
-            {
-                1: [MagicMock(spec=KinetoOperator, timestamp=100, category="cpu_op", rf_id=1)],
-                2: [
-                    MagicMock(spec=KinetoOperator, timestamp=150, category="cpu_op", rf_id=2),
-                    MagicMock(spec=KinetoOperator, timestamp=200, category="cpu_op", rf_id=3),
-                ],
-            },
-            2,
-            50,
-            None,
-        ),
-        (
-            {
-                1: [MagicMock(spec=KinetoOperator, timestamp=100, category="cpu_op", rf_id=1)],
-                2: [
-                    MagicMock(spec=KinetoOperator, timestamp=150, category="cpu_op", rf_id=2),
-                    MagicMock(spec=KinetoOperator, timestamp=200, category="cpu_op", rf_id=3),
-                ],
-            },
-            1,
-            50,
-            None,
-        ),
+        (1, 175, 2),
+        (2, 125, 1),
+        (2, 50, None),
+        (1, 50, None),
     ],
 )
-def test_find_last_cpu_node_before_timestamp(ops_by_tid, exclude_tid, timestamp, expected_result, trace_linker):
-    result = trace_linker.find_last_cpu_node_before_timestamp(ops_by_tid, exclude_tid, timestamp)
-    assert result == expected_result
+def test_find_last_cpu_node_before_timestamp(
+    trace_linker: TraceLinker, make_kineto_event, exclude_tid: int, timestamp: int, expected_rf_id
+) -> None:
+    ops_by_tid = {
+        1: [
+            KinetoOperator(make_kineto_event("op1", cat="cpu_op", ts=100, tid=1, rf_id=1)),
+            KinetoOperator(make_kineto_event("launch", cat="cuda_runtime", ts=120, tid=1, rf_id=99)),
+        ],
+        2: [
+            KinetoOperator(make_kineto_event("op2", cat="user_annotation", ts=150, tid=2, rf_id=2)),
+            KinetoOperator(make_kineto_event("op3", cat="cpu_op", ts=200, tid=2, rf_id=3)),
+        ],
+    }
+    assert trace_linker.find_last_cpu_node_before_timestamp(ops_by_tid, exclude_tid, timestamp) == expected_rf_id
 
 
-def test_add_thread_and_process_annotations(trace_linker):
-    kineto_cpu_ops = []
-    sorted_kineto_cpu_ops = []
-    sorted_kineto_cpu_op_ts = []
-    kineto_thread_info = {1: (100, 200), 2: (150, 250)}
-    kineto_process_start_time = 50
-    kineto_process_end_time = 300
-
-    kineto_cpu_ops, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts = trace_linker.add_thread_and_process_annotations(
-        kineto_cpu_ops,
-        sorted_kineto_cpu_ops,
-        sorted_kineto_cpu_op_ts,
-        kineto_thread_info,
-        kineto_process_start_time,
-        kineto_process_end_time,
+def test_add_thread_and_process_annotations_inserts_and_sorts(trace_linker: TraceLinker, make_kineto_event) -> None:
+    existing_t1 = KinetoOperator(make_kineto_event("aten::add", ts=120, dur=20, tid=1, rf_id=1))
+    kineto_cpu_ops, sorted_cpu_ops, sorted_cpu_ts = trace_linker.add_thread_and_process_annotations(
+        [existing_t1],
+        [existing_t1],
+        [120],
+        {1: (100, 200), 2: (150, 250)},
+        50,
+        300,
     )
 
-    assert len(kineto_cpu_ops) == 3
-    assert kineto_cpu_ops[0].name == PROCESS_ANNOTATION
-    assert kineto_cpu_ops[1].name == THREAD_ANNOTATION
-    assert kineto_cpu_ops[2].name == THREAD_ANNOTATION
-
-    assert len(sorted_kineto_cpu_ops) == 3
-    assert sorted_kineto_cpu_ops[0].timestamp == kineto_cpu_ops[0].timestamp
-    assert sorted_kineto_cpu_ops[1].timestamp == kineto_cpu_ops[1].timestamp
-    assert sorted_kineto_cpu_ops[2].timestamp == kineto_cpu_ops[2].timestamp
-
-    assert len(sorted_kineto_cpu_op_ts) == 3
-    assert sorted_kineto_cpu_op_ts[0] == kineto_cpu_ops[0].timestamp
-    assert sorted_kineto_cpu_op_ts[1] == kineto_cpu_ops[1].timestamp
-    assert sorted_kineto_cpu_op_ts[2] == kineto_cpu_ops[2].timestamp
+    assert [op.name for op in kineto_cpu_ops] == [
+        PROCESS_ANNOTATION,
+        THREAD_ANNOTATION,
+        "aten::add",
+        THREAD_ANNOTATION,
+    ]
+    assert sorted_cpu_ts == [50, 100, 120, 150]
+    assert [op.timestamp for op in sorted_cpu_ops] == [50, 100, 120, 150]
 
 
-def test_group_gpu_ops_by_cpu_launchers(trace_linker):
-    kineto_gpu_op1 = MagicMock(spec=KinetoOperator)
-    kineto_gpu_op1.correlation = 123
-    kineto_gpu_op1.name = "gpu_op1"
-    kineto_gpu_op1.timestamp = 150
-    kineto_gpu_op1.tid = 1
+def test_group_gpu_ops_by_cpu_launchers_groups_and_warns_on_orphans(
+    trace_linker: TraceLinker, make_kineto_event, caplog
+) -> None:
+    cpu_1 = KinetoOperator(make_kineto_event("aten::mm", ts=100, dur=30, tid=1, external_id=10))
+    cpu_2 = KinetoOperator(make_kineto_event("aten::add", ts=200, dur=30, tid=2, external_id=20))
 
-    kineto_gpu_op2 = MagicMock(spec=KinetoOperator)
-    kineto_gpu_op2.correlation = 456
-    kineto_gpu_op2.name = "gpu_op2"
-    kineto_gpu_op2.timestamp = 250
-    kineto_gpu_op2.tid = 2
+    launch_1 = KinetoOperator(
+        make_kineto_event("cudaLaunchKernel", cat="cuda_runtime", ts=110, tid=1, external_id=10, correlation=123)
+    )
+    launch_2 = KinetoOperator(
+        make_kineto_event("cudaLaunchKernel", cat="cuda_runtime", ts=210, tid=2, external_id=20, correlation=456)
+    )
 
-    kineto_runtime_op1 = MagicMock(spec=KinetoOperator)
-    kineto_runtime_op1.external_id = "cpu_op1"
-    kineto_runtime_op1.timestamp = 100
-    kineto_runtime_op1.tid = 1
-    kineto_runtime_op1.name = "runtime_op1"
-    kineto_runtime_op1.correlation = 123
+    gpu_1 = KinetoOperator(
+        make_kineto_event("gemm_1", cat="kernel", ts=150, tid=7, external_id=10, stream=7, correlation=123)
+    )
+    gpu_2 = KinetoOperator(
+        make_kineto_event("add_2", cat="kernel", ts=250, tid=7, external_id=20, stream=7, correlation=456)
+    )
+    gpu_orphan = KinetoOperator(
+        make_kineto_event("orphan_kernel", cat="kernel", ts=260, tid=7, external_id=99, stream=7, correlation=999)
+    )
 
-    kineto_runtime_op2 = MagicMock(spec=KinetoOperator)
-    kineto_runtime_op2.external_id = "cpu_op2"
-    kineto_runtime_op2.timestamp = 200
-    kineto_runtime_op2.tid = 2
-    kineto_runtime_op2.name = "runtime_op2"
-    kineto_runtime_op2.correlation = 456
+    sorted_cpu_ops = [cpu_1, cpu_2]
+    sorted_cpu_ts = [op.timestamp for op in sorted_cpu_ops]
 
-    kineto_correlation_cuda_runtime_map = {123: kineto_runtime_op1, 456: kineto_runtime_op2}
-    sorted_kineto_cpu_ops = [kineto_runtime_op1, kineto_runtime_op2]
-    sorted_kineto_cpu_op_ts = [kineto_runtime_op1.timestamp, kineto_runtime_op2.timestamp]
-
-    with patch.object(trace_linker, "find_parent_cpu_op", side_effect=[kineto_runtime_op1, kineto_runtime_op2]):
+    with caplog.at_level(logging.WARNING):
         result = trace_linker.group_gpu_ops_by_cpu_launchers(
-            [kineto_gpu_op1, kineto_gpu_op2],
-            kineto_correlation_cuda_runtime_map,
-            sorted_kineto_cpu_ops,
-            sorted_kineto_cpu_op_ts,
+            [gpu_1, gpu_2, gpu_orphan],
+            {123: launch_1, 456: launch_2},
+            sorted_cpu_ops,
+            sorted_cpu_ts,
         )
 
-    assert result == {"cpu_op1": [kineto_gpu_op1], "cpu_op2": [kineto_gpu_op2]}
+    assert result == {10: [gpu_1], 20: [gpu_2]}
+    assert "Orphaned GPU operator" in caplog.text
 
 
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.find_closest_op")
-def test_find_parent_cpu_op(mock_find_closest_op, trace_linker):
-    kineto_gpu_op = MagicMock(spec=KinetoOperator)
-    kineto_gpu_op.correlation = 123
-    kineto_gpu_op.name = "gpu_op"
+def test_find_parent_cpu_op_matches_and_sets_gpu_tid(trace_linker: TraceLinker, make_kineto_event) -> None:
+    cpu_other_tid = KinetoOperator(make_kineto_event("other", ts=90, tid=2, external_id=10))
+    cpu_match = KinetoOperator(make_kineto_event("aten::mm", ts=95, tid=1, external_id=10))
+    launch = KinetoOperator(make_kineto_event("cudaLaunchKernel", cat="cuda_runtime", ts=100, tid=1, correlation=123))
+    gpu_op = KinetoOperator(make_kineto_event("gemm", cat="kernel", ts=150, tid=7, external_id=10, correlation=123))
 
-    kineto_runtime_op = MagicMock(spec=KinetoOperator)
-    kineto_runtime_op.timestamp = 100
-    kineto_runtime_op.tid = 1
-    kineto_runtime_op.name = "runtime_op"
+    parent = trace_linker.find_parent_cpu_op(gpu_op, {123: launch}, [cpu_other_tid, cpu_match], [90, 95])
 
-    kineto_correlation_cuda_runtime_map = {123: kineto_runtime_op}
+    assert parent is cpu_match
+    assert gpu_op.tid == 1
 
-    mock_find_closest_op.return_value = kineto_runtime_op
 
-    sorted_kineto_cpu_ops = [MagicMock(spec=KinetoOperator)]
-    sorted_kineto_cpu_op_ts = [100]
+def test_find_parent_cpu_op_returns_none_when_correlation_or_preceding_cpu_missing(
+    trace_linker: TraceLinker, make_kineto_event, caplog
+) -> None:
+    launch = KinetoOperator(make_kineto_event("cudaLaunchKernel", cat="cuda_runtime", ts=50, tid=1, correlation=123))
+    cpu_later = KinetoOperator(make_kineto_event("later", ts=100, tid=1, external_id=10))
+    gpu_missing_corr = KinetoOperator(make_kineto_event("k1", cat="kernel", ts=60, external_id=10, correlation=999))
+    gpu_no_earlier_cpu = KinetoOperator(make_kineto_event("k2", cat="kernel", ts=60, external_id=10, correlation=123))
 
-    result = trace_linker.find_parent_cpu_op(
-        kineto_gpu_op, kineto_correlation_cuda_runtime_map, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts
+    with caplog.at_level(logging.WARNING):
+        assert trace_linker.find_parent_cpu_op(gpu_missing_corr, {123: launch}, [cpu_later], [100]) is None
+        assert trace_linker.find_parent_cpu_op(gpu_no_earlier_cpu, {123: launch}, [cpu_later], [100]) is None
+
+    assert "No CUDA runtime operator found for correlation ID 999" in caplog.text
+    assert "No parent CPU operator found for GPU operator 'k2'" in caplog.text
+
+
+def test_find_closest_op_skips_nccl_coalesced_for_nccl_gpu_ops(trace_linker: TraceLinker, make_kineto_event) -> None:
+    cpu_nccl = KinetoOperator(make_kineto_event("nccl:all_reduce", ts=90, tid=1, external_id=10))
+    cpu_coalesced = KinetoOperator(make_kineto_event("nccl:coalesced", ts=95, tid=1, external_id=10))
+    nccl_gpu = KinetoOperator(
+        make_kineto_event("ncclDevKernel_AllReduce_RING_LL", cat="kernel", ts=120, tid=1, external_id=10)
     )
+    regular_gpu = KinetoOperator(make_kineto_event("ampere_sgemm", cat="kernel", ts=120, tid=1, external_id=10))
 
-    assert result == kineto_runtime_op
-    mock_find_closest_op.assert_called_once_with(
-        kineto_gpu_op, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts, kineto_runtime_op.timestamp
-    )
+    sorted_cpu = [cpu_nccl, cpu_coalesced]
+    sorted_ts = [90, 95]
 
-
-@pytest.mark.parametrize(
-    "host_op, kineto_op, expected_linked_gpu_ops, expected_inclusive_dur, expected_exclusive_dur, "
-    "expected_timestamp, expected_inter_thread_dep",
-    [
-        (
-            MagicMock(spec=HostNode, id=1),
-            MagicMock(
-                spec=KinetoOperator,
-                external_id="1",
-                inclusive_dur=100,
-                exclusive_dur=50,
-                timestamp=123456,
-                host_op=None,
-            ),
-            [MagicMock(spec=KinetoOperator)],
-            100,
-            50,
-            123456,
-            None,
-        ),
-        (
-            MagicMock(spec=HostNode, id=2),
-            MagicMock(
-                spec=KinetoOperator,
-                external_id="2",
-                inclusive_dur=200,
-                exclusive_dur=150,
-                timestamp=223456,
-                host_op=None,
-            ),
-            [MagicMock(spec=KinetoOperator), MagicMock(spec=KinetoOperator)],
-            200,
-            150,
-            223456,
-            42,
-        ),
-    ],
-)
-@patch.object(TraceLinker, "get_inter_thread_dep")
-@patch.object(TraceLinker, "link_gpu_ops")
-def test_link_ops(
-    mock_link_gpu_ops,
-    mock_get_inter_thread_dep,
-    trace_linker,
-    host_op,
-    kineto_op,
-    expected_linked_gpu_ops,
-    expected_inclusive_dur,
-    expected_exclusive_dur,
-    expected_timestamp,
-    expected_inter_thread_dep,
-):
-    mock_get_inter_thread_dep.return_value = expected_inter_thread_dep
-
-    cpu_external_id_to_gpu_ops_map = {kineto_op.external_id: expected_linked_gpu_ops}
-    kineto_rf_id_to_kineto_op_map = {1: MagicMock(spec=KinetoOperator, host_op=MagicMock(id=42))}
-    kineto_external_id_to_kineto_op_map = {
-        2: MagicMock(spec=KinetoOperator, host_op=MagicMock(id=3)),
-        3: MagicMock(spec=KinetoOperator, host_op=MagicMock(id=4)),
-    }
-
-    result = trace_linker.link_ops(
-        host_op,
-        kineto_op,
-        cpu_external_id_to_gpu_ops_map,
-        kineto_rf_id_to_kineto_op_map,
-        kineto_external_id_to_kineto_op_map,
-    )
-
-    assert result == (
-        expected_linked_gpu_ops,
-        expected_inclusive_dur,
-        expected_exclusive_dur,
-        expected_timestamp,
-        expected_inter_thread_dep,
-    )
-    mock_link_gpu_ops.assert_called_once_with(host_op, expected_linked_gpu_ops)
+    assert trace_linker.find_closest_op(nccl_gpu, sorted_cpu, sorted_ts, 100) is cpu_nccl
+    assert trace_linker.find_closest_op(regular_gpu, sorted_cpu, sorted_ts, 100) is cpu_coalesced
 
 
-def test_link_ops_with_no_gpu_ops(trace_linker):
-    host_op = MagicMock(spec=HostNode, id=1)
-    kineto_op = MagicMock(
-        spec=KinetoOperator,
-        external_id="1",
-        inclusive_dur=100,
-        exclusive_dur=50,
-        timestamp=123456,
-        host_op=None,
-        inter_thread_dep=None,
-        sync_dep=[],
-    )
+def test_find_closest_op_falls_back_to_tid_only_match(trace_linker: TraceLinker, make_kineto_event) -> None:
+    cpu_same_tid = KinetoOperator(make_kineto_event("aten::linear", ts=90, tid=1, external_id=10))
+    cpu_other_tid = KinetoOperator(make_kineto_event("aten::other", ts=95, tid=2, external_id=99))
+    gpu_op = KinetoOperator(make_kineto_event("gemm", cat="kernel", ts=120, tid=1, external_id=99))
+    gpu_unmatched_tid = KinetoOperator(make_kineto_event("gemm", cat="kernel", ts=120, tid=3, external_id=99))
 
-    cpu_external_id_to_gpu_ops_map = {}
-    kineto_rf_id_to_kineto_op_map = {}
-    kineto_external_id_to_kineto_op_map = {}
+    sorted_cpu = [cpu_same_tid, cpu_other_tid]
+    sorted_ts = [90, 95]
 
-    result = trace_linker.link_ops(
-        host_op,
-        kineto_op,
-        cpu_external_id_to_gpu_ops_map,
-        kineto_rf_id_to_kineto_op_map,
-        kineto_external_id_to_kineto_op_map,
-    )
-
-    assert result == ([], 100, 50, 123456, None)
+    assert trace_linker.find_closest_op(gpu_op, sorted_cpu, sorted_ts, 100) is cpu_same_tid
+    assert trace_linker.find_closest_op(gpu_unmatched_tid, sorted_cpu, sorted_ts, 100) is None
 
 
-def test_get_inter_thread_dep(trace_linker):
-    kineto_op = MagicMock(spec=KinetoOperator)
+def test_link_ops_links_host_gpu_and_inter_thread_dep(trace_linker: TraceLinker, make_node, make_kineto_event) -> None:
+    prev_host = HostNode("1.1.1-chakra.0.0.4", make_node(42, "prev_op", 2))
+    host_op = HostNode("1.1.1-chakra.0.0.4", make_node(3, "aten::mm", 2))
+
+    prev_kineto = KinetoOperator(make_kineto_event("prev_op", ts=50, dur=20, tid=1, rf_id=1))
+    prev_kineto.host_op = prev_host
+
+    kineto_op = KinetoOperator(make_kineto_event("aten::mm", ts=100, dur=80, tid=2, external_id=30, rf_id=3))
+    kineto_op.exclusive_dur = 50
     kineto_op.inter_thread_dep = 1
-    inter_thread_dep_kineto_op = MagicMock(spec=KinetoOperator)
-    inter_thread_dep_kineto_op.host_op = MagicMock(id=42)
 
-    kineto_rf_id_to_kineto_op_map = {1: inter_thread_dep_kineto_op}
+    gpu_1 = KinetoOperator(make_kineto_event("gemm_1", cat="kernel", ts=120, stream=7))
+    gpu_2 = KinetoOperator(make_kineto_event("gemm_2", cat="kernel", ts=140, stream=7))
 
-    result = trace_linker.get_inter_thread_dep(kineto_op, kineto_rf_id_to_kineto_op_map)
-    assert result == 42
-
-
-def test_get_inter_thread_dep_none(trace_linker):
-    kineto_op = MagicMock(spec=KinetoOperator)
-    kineto_op.inter_thread_dep = None
-
-    kineto_rf_id_to_kineto_op_map = {}
-
-    result = trace_linker.get_inter_thread_dep(kineto_op, kineto_rf_id_to_kineto_op_map)
-    assert result is None
-
-
-def test_link_gpu_ops(trace_linker):
-    # Create a mock PyTorch operator
-    host_op = MagicMock(spec=HostNode)
-    host_op.id = 123
-
-    # Create mock Kineto GPU operators
-    kineto_gpu_op1 = MagicMock(spec=KinetoOperator)
-    kineto_gpu_op2 = MagicMock(spec=KinetoOperator)
-    kineto_gpu_ops = [kineto_gpu_op1, kineto_gpu_op2]
-
-    # Call the method
-    trace_linker.link_gpu_ops(host_op, kineto_gpu_ops)
-
-
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.process_op_and_dependents")
-def test_construct_et_plus_data(mock_process_op_and_dependents, trace_linker):
-    host_trace_data = {"nodes": [{"id": 1}, {"id": 2}]}
-    mock_process_op_and_dependents.side_effect = lambda x, *args: [{"id": x["id"] + 2}]
-
-    host_op_id_to_kineto_ops_map = {1: [], 2: []}
-    host_op_id_to_inclusive_dur_map = {1: 100, 2: 200}
-    host_op_id_to_exclusive_dur_map = {1: 50, 2: 150}
-    host_op_id_to_timestamp_map = {1: 1000, 2: 2000}
-    host_op_id_to_inter_thread_dep_map = {1: None, 2: None}
-
-    pytorch_et_plus_data = trace_linker.construct_et_plus_data(
-        host_trace_data,
-        host_op_id_to_kineto_ops_map,
-        host_op_id_to_inclusive_dur_map,
-        host_op_id_to_exclusive_dur_map,
-        host_op_id_to_timestamp_map,
-        host_op_id_to_inter_thread_dep_map,
+    result = trace_linker.link_ops(
+        host_op,
+        kineto_op,
+        {30: [gpu_1, gpu_2]},
+        {1: prev_kineto, 3: kineto_op},
+        {30: kineto_op},
     )
 
-    assert pytorch_et_plus_data["nodes"] == [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}]
+    assert result == ([gpu_1, gpu_2], 80, 50, 100, 42)
+    assert kineto_op.host_op is host_op
+    assert [gpu.parent_host_op_id for gpu in (gpu_1, gpu_2)] == [3, 3]
+
+
+def test_link_ops_with_no_gpu_ops(trace_linker: TraceLinker, make_node, make_kineto_event) -> None:
+    host_op = HostNode("1.1.1-chakra.0.0.4", make_node(1, "aten::add", 1))
+    kineto_op = KinetoOperator(make_kineto_event("aten::add", ts=123456, dur=100, tid=1, external_id=1, rf_id=1))
+    kineto_op.exclusive_dur = 50
+
+    assert trace_linker.link_ops(host_op, kineto_op, {}, {}, {}) == ([], 100, 50, 123456, None)
+    assert kineto_op.host_op is host_op
+
+
+def test_get_inter_thread_dep(trace_linker: TraceLinker, make_node, make_kineto_event) -> None:
+    linked_dep = KinetoOperator(make_kineto_event("dep", rf_id=1))
+    linked_dep.host_op = HostNode("1.1.1-chakra.0.0.4", make_node(42, "dep", 1))
+    unlinked_dep = KinetoOperator(make_kineto_event("unlinked", rf_id=2))
+
+    op_with_linked = KinetoOperator(make_kineto_event("a"))
+    op_with_linked.inter_thread_dep = 1
+    op_with_unlinked = KinetoOperator(make_kineto_event("b"))
+    op_with_unlinked.inter_thread_dep = 2
+    op_without = KinetoOperator(make_kineto_event("c"))
+
+    rf_map = {1: linked_dep, 2: unlinked_dep}
+    assert trace_linker.get_inter_thread_dep(op_with_linked, rf_map) == 42
+    assert trace_linker.get_inter_thread_dep(op_with_unlinked, rf_map) is None
+    assert trace_linker.get_inter_thread_dep(op_without, rf_map) is None
+
+
+def test_link_gpu_ops_sets_parent_host_op_id(trace_linker: TraceLinker, make_node, make_kineto_event) -> None:
+    host_op = HostNode("1.1.1-chakra.0.0.4", make_node(123, "aten::mm", 2))
+    gpu_1 = KinetoOperator(make_kineto_event("gemm_1", cat="kernel"))
+    gpu_2 = KinetoOperator(make_kineto_event("gemm_2", cat="kernel"))
+
+    trace_linker.link_gpu_ops(host_op, [gpu_1, gpu_2])
+
+    assert gpu_1.parent_host_op_id == 123
+    assert gpu_2.parent_host_op_id == 123
+
+
+def test_map_host_to_device_ops_skips_unmatched_host_op(trace_linker: TraceLinker, make_node) -> None:
+    host_op = HostNode("1.1.1-chakra.0.0.4", make_node(3, "aten::mm", 2))
+    mapped = trace_linker.map_host_to_device_ops(
+        [host_op],
+        [],
+        [],
+        [],
+        {},
+        {},
+        [],
+        {},
+    )
+    assert mapped == ({}, {}, {}, {}, {})
+
+
+def test_construct_et_plus_data_propagates_sync_dep_and_remaps_ids(
+    trace_linker: TraceLinker, make_node, make_kineto_event
+) -> None:
+    raw = {
+        "nodes": [
+            make_node(10, "aten::mm", 10),
+            make_node(20, "aten::item", 10),
+        ]
+    }
+    target_host = HostNode("1.1.1-chakra.0.0.4", raw["nodes"][1])
+    target_kineto = KinetoOperator(make_kineto_event("aten::item", ts=300))
+    target_kineto.host_op = target_host
+
+    unlinked_src = KinetoOperator(make_kineto_event("unlinked_kernel", cat="kernel", ts=50, stream=23))
+    gpu = KinetoOperator(make_kineto_event("ampere_sgemm", cat="kernel", ts=120, dur=40, stream=7))
+    gpu.sync_dep.append(target_kineto)
+    gpu.stream_wait_dep.append(unlinked_src)
+
+    data = trace_linker.construct_et_plus_data(
+        raw,
+        {10: [gpu]},
+        {10: 50, 20: 15},
+        {10: 30, 20: 15},
+        {10: 100, 20: 300},
+        {10: 10},
+    )
+
+    by_name = {n["name"]: n for n in data["nodes"]}
+    mm = by_name["aten::mm"]
+    item = by_name["aten::item"]
+    kernel = by_name["ampere_sgemm"]
+
+    assert mm["inclusive_dur"] == 50
+    assert mm["exclusive_dur"] == 30
+    assert mm["inter_thread_dep"] == mm["id"]
+    assert item["inter_thread_dep"] is None
+    assert item["ctrl_deps"] == mm["id"]
+    assert kernel["ctrl_deps"] == mm["id"]
+    assert item["sync_dep"] == [kernel["id"]]
+    assert "sync_dep" not in kernel
+    assert "sync_dep_to" not in kernel
 
 
 @pytest.mark.parametrize("dst_first", [False, True])
-def test_construct_et_plus_data_adds_stream_wait_dep(trace_linker, dst_first):
+def test_construct_et_plus_data_adds_stream_wait_dep(trace_linker: TraceLinker, dst_first: bool) -> None:
     host_trace_data = {"nodes": [{"id": 1, "inputs": [], "outputs": []}, {"id": 2, "inputs": [], "outputs": []}]}
     src = KinetoOperator({"cat": "kernel", "name": "ncclDevKernel_AllGather", "ts": 100, "args": {"stream": 23}})
     dst = KinetoOperator({"cat": "kernel", "name": "gemm", "ts": 300, "args": {"stream": 7}})
@@ -641,7 +654,6 @@ def kineto_gpu_op(stream: int, correlation: int) -> KinetoOperator:
 
 
 def stream_wait_event(stream: int = 24, wait_on_stream: int = 20, record_correlation: int = 1385) -> KinetoOperator:
-    # Field values from a CUDA trace in HTA's tests (critical_path/cuda_event_sync_multi_stream).
     args = {
         "stream": stream,
         "wait_on_stream": wait_on_stream,
@@ -653,7 +665,6 @@ def stream_wait_event(stream: int = 24, wait_on_stream: int = 20, record_correla
 
 @pytest.fixture
 def stream_wait_gpu_ops():
-    # Launch order: 27 (stream 20), 1300 (24), record 1385 on 20, 1386 (20), wait 1389 on 24, 1413 (24), 1500 (24).
     return {
         name: kineto_gpu_op(stream, correlation)
         for name, stream, correlation in [
@@ -666,9 +677,12 @@ def stream_wait_gpu_ops():
     }
 
 
-def test_enforce_stream_wait_dep(trace_linker, stream_wait_gpu_ops):
+def test_enforce_stream_wait_dep(trace_linker: TraceLinker, stream_wait_gpu_ops) -> None:
     ops = stream_wait_gpu_ops
-    trace_linker.enforce_stream_wait_dep(list(ops.values()), {24: [stream_wait_event(), stream_wait_event()]})
+    no_stream_op = KinetoOperator({"cat": "kernel", "name": "no_stream", "args": {"correlation": 1}})
+    trace_linker.enforce_stream_wait_dep(
+        [*ops.values(), no_stream_op], {24: [stream_wait_event(), stream_wait_event()]}
+    )
     assert {name: op.stream_wait_dep for name, op in ops.items() if op.stream_wait_dep} == {
         "waiting": [ops["recorded"]]
     }
@@ -677,126 +691,63 @@ def test_enforce_stream_wait_dep(trace_linker, stream_wait_gpu_ops):
 @pytest.mark.parametrize(
     "wait",
     [
-        stream_wait_event(record_correlation=-1),  # The event was recorded before the trace started.
-        stream_wait_event(record_correlation=20),  # No operator on stream 20 before the record.
-        stream_wait_event(stream=20),  # A stream waiting on its own event.
-        stream_wait_event(stream=25),  # No operator on the waiting stream after the wait.
+        stream_wait_event(record_correlation=-1),
+        stream_wait_event(record_correlation=20),
+        stream_wait_event(stream=20),
+        stream_wait_event(stream=25),
     ],
 )
-def test_enforce_stream_wait_dep_without_operator_pair(trace_linker, stream_wait_gpu_ops, wait):
+def test_enforce_stream_wait_dep_without_operator_pair(trace_linker: TraceLinker, stream_wait_gpu_ops, wait) -> None:
     trace_linker.enforce_stream_wait_dep(list(stream_wait_gpu_ops.values()), {wait.tid: [wait]})
     assert not any(op.stream_wait_dep for op in stream_wait_gpu_ops.values())
 
 
-@pytest.mark.parametrize(
-    "orig_op_id, cpu_op, kineto_gpu_ops, expected_ids, expected_fields",
-    [
-        (
-            1,
-            {
-                "id": 1,
-                "inputs": ["input1", "input2"],
-                "outputs": ["output1"],
-            },
-            [
-                {
-                    "timestamp": 200,
-                    "category": "gpu_op",
-                    "name": "gpu_op1",
-                    "phase": "X",
-                    "inclusive_dur": 100,
-                    "exclusive_dur": 80,
-                    "stream": 1,
-                },
-                {
-                    "timestamp": 300,
-                    "category": "gpu_op",
-                    "name": "gpu_op2",
-                    "phase": "X",
-                    "inclusive_dur": 120,
-                    "exclusive_dur": 100,
-                    "stream": 2,
-                },
-            ],
-            [100, 101],
-            [
-                {
-                    "ctrl_deps": 1,
-                    "inputs": ["input1", "input2"],
-                    "outputs": ["output1"],
-                },
-                {
-                    "ctrl_deps": 1,
-                    "inputs": ["input1", "input2"],
-                    "outputs": ["output1"],
-                },
-            ],
-        ),
-    ],
-)
-def test_process_dependent_gpu_ops(trace_linker, orig_op_id, cpu_op, kineto_gpu_ops, expected_ids, expected_fields):
-    # Create mock dependent GPU operators
-    kineto_gpu_op_objects = []
-    for gpu_op_data in kineto_gpu_ops:
-        gpu_op = MagicMock(spec=KinetoOperator)
-        gpu_op.timestamp = gpu_op_data["timestamp"]
-        gpu_op.category = gpu_op_data["category"]
-        gpu_op.name = gpu_op_data["name"]
-        gpu_op.phase = gpu_op_data["phase"]
-        gpu_op.inclusive_dur = gpu_op_data["inclusive_dur"]
-        gpu_op.exclusive_dur = gpu_op_data["exclusive_dur"]
-        gpu_op.stream = gpu_op_data["stream"]
-        gpu_op.pg_name = gpu_op_data.get("pg_name", None)
-        gpu_op.sync_dep = []
-        gpu_op.stream_wait_dep = []
-        kineto_gpu_op_objects.append(gpu_op)
-
-    host_op_id_to_kineto_ops_map = {orig_op_id: kineto_gpu_op_objects}
-
-    # Override the generate_new_id method to return the expected IDs
-    original_generate_new_id = trace_linker.id_assigner.generate_new_id
-    trace_linker.id_assigner.generate_new_id = MagicMock(side_effect=expected_ids)
-
-    # Call the method
-    updated_gpu_ops = trace_linker.process_dependent_gpu_ops(cpu_op, orig_op_id, host_op_id_to_kineto_ops_map)
-
-    # Restore the original generate_new_id method
-    trace_linker.id_assigner.generate_new_id = original_generate_new_id
-
-    # Assert the new GPU operators have the updated IDs and fields
-    assert len(updated_gpu_ops) == len(kineto_gpu_ops)
-    for i, updated_gpu_op in enumerate(updated_gpu_ops):
-        assert updated_gpu_op["id"] == expected_ids[i]
-        assert updated_gpu_op["ctrl_deps"] == expected_fields[i]["ctrl_deps"]
-        assert updated_gpu_op["inputs"] == expected_fields[i]["inputs"]
-        assert updated_gpu_op["outputs"] == expected_fields[i]["outputs"]
-        assert updated_gpu_op["cat"] == kineto_gpu_op_objects[i].category
-        assert updated_gpu_op["name"] == kineto_gpu_op_objects[i].name
-        assert updated_gpu_op["ph"] == kineto_gpu_op_objects[i].phase
-        assert updated_gpu_op["inclusive_dur"] == kineto_gpu_op_objects[i].inclusive_dur
-        assert updated_gpu_op["exclusive_dur"] == kineto_gpu_op_objects[i].exclusive_dur
-        assert updated_gpu_op["ts"] == kineto_gpu_op_objects[i].timestamp
-        assert updated_gpu_op["stream"] == kineto_gpu_op_objects[i].stream
-        if kineto_gpu_op_objects[i].is_inter_gpu_comms_op() and kineto_gpu_op_objects[i].pg_name is not None:
-            assert updated_gpu_op["pg_name"] == kineto_gpu_op_objects[i].pg_name
-
-
-@patch("builtins.open", new_callable=MagicMock)
-@patch("json.dump")
-def test_dump_chakra_execution_trace_plus(mock_json_dump, mock_open, trace_linker):
-    trace_linker.pytorch_et_plus_data = {"nodes": [{"id": 1}, {"id": 2}]}
-    trace_linker.dump_chakra_execution_trace_plus(trace_linker.pytorch_et_plus_data, "output.json")
-
-    mock_open.assert_called_once_with("output.json", "w")
-    mock_open.return_value.__enter__.assert_called_once()
-    mock_open.return_value.__exit__.assert_called_once()
-    mock_json_dump.assert_called_once_with(
-        {"nodes": [{"id": 1}, {"id": 2}]}, mock_open.return_value.__enter__(), indent=4
+def test_process_dependent_gpu_ops_preserves_fields_and_comms_pg_name(
+    trace_linker: TraceLinker, make_kineto_event
+) -> None:
+    cpu_op = {"id": 1, "inputs": ["input1", "input2"], "outputs": ["output1"]}
+    late_regular = KinetoOperator(
+        make_kineto_event("ampere_sgemm", cat="kernel", ts=300, dur=120, stream=2, pg_name="ignored")
     )
+    late_regular.exclusive_dur = 100
+    early_nccl = KinetoOperator(
+        make_kineto_event(
+            "ncclDevKernel_AllReduce_RING_LL", cat="kernel", ts=200, dur=100, stream=1, pg_name="dp_group"
+        )
+    )
+    early_nccl.exclusive_dur = 80
+
+    updated_gpu_ops = trace_linker.process_dependent_gpu_ops(cpu_op, 1, {1: [late_regular, early_nccl]})
+
+    assert [op["name"] for op in updated_gpu_ops] == ["ncclDevKernel_AllReduce_RING_LL", "ampere_sgemm"]
+    assert updated_gpu_ops[0]["id"] == early_nccl.et_id
+    assert updated_gpu_ops[1]["id"] == late_regular.et_id
+    assert updated_gpu_ops[0]["id"] != updated_gpu_ops[1]["id"]
+    assert updated_gpu_ops[0]["ctrl_deps"] == 1
+    assert updated_gpu_ops[0]["inputs"] == ["input1", "input2"]
+    assert updated_gpu_ops[0]["outputs"] == ["output1"]
+    assert updated_gpu_ops[0]["inclusive_dur"] == 100
+    assert updated_gpu_ops[0]["exclusive_dur"] == 80
+    assert updated_gpu_ops[0]["ts"] == 200
+    assert updated_gpu_ops[0]["stream"] == 1
+    assert updated_gpu_ops[0]["pg_name"] == "dp_group"
+    assert "pg_name" not in updated_gpu_ops[1]
+
+
+def test_dump_chakra_execution_trace_plus_writes_sorted_json_and_metadata_only(
+    trace_linker: TraceLinker, tmp_path: Path
+) -> None:
+    out_file = tmp_path / "output.json"
+    trace_linker.dump_chakra_execution_trace_plus({"nodes": [{"id": 2}, {"id": 1}]}, str(out_file))
+    assert json.loads(out_file.read_text()) == {"nodes": [{"id": 1}, {"id": 2}]}
+
+    meta_only = tmp_path / "meta_only.json"
+    trace_linker.dump_chakra_execution_trace_plus({"schema": "1.1.1-chakra.0.0.4"}, str(meta_only))
+    assert json.loads(meta_only.read_text()) == {"schema": "1.1.1-chakra.0.0.4"}
 
 
 @pytest.mark.parametrize("name", ["linked.json", "linked.json.gz"])
-def test_dumped_trace_is_read_back_by_the_reader(name, trace_linker, tmp_path) -> None:
+def test_dumped_trace_is_read_back_by_the_reader(name: str, trace_linker: TraceLinker, tmp_path: Path) -> None:
     data = {"schema": "1.1.1-chakra.0.0.4", "nodes": [{"id": 2}, {"id": 1}]}
     path = tmp_path / name
     trace_linker.dump_chakra_execution_trace_plus(data, str(path))
@@ -816,7 +767,7 @@ def _host_node(node_id: int, name: str, parent: int) -> dict:
     }
 
 
-def test_collect_host_ops_are_the_nodes_under_the_process_root_sorted_by_id(trace_linker) -> None:
+def test_collect_host_ops_are_the_nodes_under_the_process_root_sorted_by_id(trace_linker: TraceLinker) -> None:
     nodes = [
         _host_node(3, "op_b", 2),
         _host_node(1, PROCESS_ANNOTATION, 1),
@@ -831,18 +782,20 @@ def test_collect_host_ops_are_the_nodes_under_the_process_root_sorted_by_id(trac
 
 
 @pytest.mark.parametrize("rf_id", ["missing", None], ids=["missing", "null"])
-def test_collect_host_ops_requires_rf_id(rf_id, trace_linker, make_trace_data) -> None:
+def test_collect_host_ops_requires_rf_id(rf_id, trace_linker: TraceLinker, make_trace_data) -> None:
     data = make_trace_data()
     attrs = data["nodes"][3]["attrs"]
     if rf_id == "missing":
         attrs[:] = [a for a in attrs if a["name"] != "rf_id"]
     else:
         next(a for a in attrs if a["name"] == "rf_id")["value"] = None
-    with pytest.raises(HostTraceError, match="node 4 \\(addmm\\): rf_id is missing or null"):
+    with pytest.raises(HostTraceError, match=r"node 4 \(addmm\): rf_id is missing or null"):
         trace_linker.collect_host_ops(HostTrace(data))
 
 
-def test_collect_host_ops_warns_about_the_nodes_it_leaves_out(trace_linker, make_trace_data, make_node, caplog) -> None:
+def test_collect_host_ops_warns_about_the_nodes_it_leaves_out(
+    trace_linker: TraceLinker, make_trace_data, make_node, caplog
+) -> None:
     data = make_trace_data()
     data["nodes"] += [make_node(7, "orphan", 999), make_node(8, "in_cycle", 9), make_node(9, "in_cycle", 8)]
     with caplog.at_level(logging.WARNING):
@@ -852,7 +805,9 @@ def test_collect_host_ops_warns_about_the_nodes_it_leaves_out(trace_linker, make
     assert "ids 7, 8, 9" in caplog.text
 
 
-def test_collect_host_ops_gives_no_warning_for_a_clean_trace(trace_linker, make_trace_data, caplog) -> None:
+def test_collect_host_ops_gives_no_warning_for_a_clean_trace(
+    trace_linker: TraceLinker, make_trace_data, caplog
+) -> None:
     with caplog.at_level(logging.WARNING):
         trace_linker.collect_host_ops(HostTrace(make_trace_data()))
     assert not caplog.records

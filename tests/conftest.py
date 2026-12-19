@@ -2,10 +2,14 @@
 
 import copy
 import io
-from typing import Any, Callable, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pytest
+from chakra.schema.protobuf.et_def_pb2 import GlobalMetadata
+from chakra.schema.protobuf.et_def_pb2 import Node as ChakraNode
 from chakra.src.host_trace.names import CORE_ATTRS, KERNEL_ATTRS, PROCESS_ANNOTATION, THREAD_ANNOTATION
+from chakra.src.third_party.utils.protolib import decodeMessage, openFileRd
 
 SCHEMA = "1.1.1-chakra.0.0.4"
 
@@ -77,3 +81,67 @@ class FakeTTY(io.StringIO):
 def tty() -> FakeTTY:
     """Return an empty FakeTTY."""
     return FakeTTY()
+
+
+def kineto_event(
+    name: str = "op",
+    *,
+    cat: str = "cpu_op",
+    ph: str = "X",
+    ts: int = 0,
+    dur: int = 10,
+    tid: Optional[int] = 1,
+    external_id: Optional[int] = None,
+    ev_idx: Optional[int] = None,
+    rf_id: Optional[int] = None,
+    stream: Optional[int] = None,
+    correlation: Optional[int] = None,
+    pg_name: Optional[str] = None,
+    event_id: Optional[int] = None,
+    extra_args: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    args: Dict[str, Any] = {}
+    if external_id is not None:
+        args["External id"] = external_id
+    if ev_idx is not None:
+        args["Ev Idx"] = ev_idx
+    if rf_id is not None:
+        args["Record function id"] = rf_id
+    if stream is not None:
+        args["stream"] = stream
+    if correlation is not None:
+        args["correlation"] = correlation
+    if pg_name is not None:
+        args["Process Group Name"] = pg_name
+    if extra_args:
+        args.update(extra_args)
+
+    event: Dict[str, Any] = {"cat": cat, "name": name, "ph": ph, "ts": ts, "dur": dur, "tid": tid, "args": args}
+    if event_id is not None:
+        event["id"] = event_id
+    return event
+
+
+@pytest.fixture
+def make_kineto_event() -> Callable[..., Dict[str, Any]]:
+    return kineto_event
+
+
+def decode_et_messages(path: Path) -> Tuple[GlobalMetadata, List[ChakraNode]]:
+    et = openFileRd(str(path))
+    try:
+        metadata = GlobalMetadata()
+        assert decodeMessage(et, metadata), f"{path}: missing GlobalMetadata"
+        nodes: List[ChakraNode] = []
+        node = ChakraNode()
+        while decodeMessage(et, node):
+            nodes.append(node)
+            node = ChakraNode()
+    finally:
+        et.close()
+    return metadata, nodes
+
+
+@pytest.fixture
+def decode_et() -> Callable[[Path], Tuple[GlobalMetadata, List[ChakraNode]]]:
+    return decode_et_messages
