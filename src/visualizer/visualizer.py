@@ -19,9 +19,7 @@ def escape_label(label: str) -> str:
     Returns:
         str: The escaped label string.
     """
-    # Define special characters to escape
     special_chars = "{}()<>\\[\\]|&-"
-    # Escape special characters
     return re.sub(f"([{special_chars}])", r"\\\1", label)
 
 
@@ -40,49 +38,46 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if not args.output_filename.endswith((".pdf", ".dot", ".graphml")):
+        parser.error("Unknown output file extension. Must be one of pdf, dot, graphml.")
+
     et = open_file_rd(args.input_filename)
-    node = Node()
-    gm = GlobalMetadata()
+    try:
+        node = Node()
+        gm = GlobalMetadata()
 
-    # Determine the file type to be created based on the output filename
-    if args.output_filename.endswith((".pdf", ".dot")):
-        f = graphviz.Digraph()
-        decode_message(et, gm)
-        while decode_message(et, node):
-            escaped_label = escape_label(node.name)
-            f.node(name=f"{node.id}", label=escaped_label, id=str(node.id), shape="record")
+        if args.output_filename.endswith((".pdf", ".dot")):
+            f = graphviz.Digraph()
+            decode_message(et, gm)
+            while decode_message(et, node):
+                escaped_label = escape_label(node.name)
+                f.node(name=f"{node.id}", label=escaped_label, id=str(node.id), shape="record")
 
-            # Handling data dependencies
-            for data_dep_id in node.data_deps:
-                f.edge(str(data_dep_id), str(node.id), arrowhead="normal")  # using "normal" arrow for data_deps
+                for data_dep_id in node.data_deps:
+                    f.edge(str(data_dep_id), str(node.id), arrowhead="normal")
 
-            # Handling control dependencies
-            for ctrl_dep_id in node.ctrl_deps:
-                f.edge(str(ctrl_dep_id), str(node.id), arrowhead="tee")  # using "tee" arrow for ctrl_deps
+                for ctrl_dep_id in node.ctrl_deps:
+                    f.edge(str(ctrl_dep_id), str(node.id), arrowhead="tee")
 
-        if args.output_filename.endswith(".pdf"):
-            f.render(args.output_filename.replace(".pdf", ""), format="pdf", cleanup=True)
-        else:  # ends with ".dot"
-            f.render(args.output_filename.replace(".dot", ""), format="dot", cleanup=True)
-    elif args.output_filename.endswith(".graphml"):
-        G = nx.DiGraph()
-        decode_message(et, gm)
-        while decode_message(et, node):
-            G.add_node(node.id, label=node.name)
+            if args.output_filename.endswith(".pdf"):
+                f.render(args.output_filename.removesuffix(".pdf"), format="pdf", cleanup=True)
+            else:
+                f.render(args.output_filename.removesuffix(".dot"), format="dot", cleanup=True)
+        else:
+            G = nx.DiGraph()
+            decode_message(et, gm)
+            while decode_message(et, node):
+                G.add_node(node.id, label=node.name)
 
-            # Handling data dependencies
-            for data_dep_id in node.data_deps:
-                G.add_edge(data_dep_id, node.id, dependency="data")
+                for data_dep_id in node.data_deps:
+                    G.add_edge(data_dep_id, node.id, dependency="data")
 
-            # Handling control dependencies
-            for ctrl_dep_id in node.ctrl_deps:
-                G.add_edge(ctrl_dep_id, node.id, dependency="control")
+                for ctrl_dep_id in node.ctrl_deps:
+                    G.add_edge(ctrl_dep_id, node.id, dependency="control")
 
-        nx.write_graphml(G, args.output_filename)
-    else:
-        print("Unknown output file extension. Must be one of pdf, dot, graphml.")
-
-    et.close()
+            nx.write_graphml(G, args.output_filename)
+    finally:
+        et.close()
 
 
 if __name__ == "__main__":
