@@ -103,6 +103,15 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers"
 
+[tool.coverage.run]
+branch = true
+source = ["src"]
+
+[tool.coverage.report]
+include_namespace_packages = true
+show_missing = true
+precision = 1
+
 [tool.vulture]
 ignore_names = ["mock_process_thread"]
 min_confidence = 100
@@ -113,6 +122,7 @@ dev = [
     "pyright==1.1.414",
     "pytest==9.2.0",
     "ruff==0.17.8",
+    "pytest-cov==7.1.0",
     "vulture==2.16",
     "markdown==3.11.2",
     "types-Markdown==3.11.4.20261206",
