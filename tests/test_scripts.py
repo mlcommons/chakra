@@ -710,6 +710,7 @@ def test_install_timing_follows_the_old_user_guide_for_before_frozen(tmp_path: P
     assert {k for k in metrics if k.endswith("_s")} == {"venv_s", "chakra_s", "param_s", "hta_s"}
     assert all(v == "0" for k, v in metrics.items() if k.endswith("_rc"))
     assert metrics["downloads"] == "3"  # one in each step after step 1
+    assert metrics["chakra_downloads"] == "1"
     assert metrics["distinct_files"] == "1"
     assert (tmp_path / "out" / "freeze.txt").read_text() == "foo==1.0\n"
 
@@ -1050,3 +1051,35 @@ def test_check_dist_reads_a_local_version_as_text_not_as_a_pattern(tmp_path: Pat
     assert result.returncode == 1
     assert "mlc_chakra-1.2.4.dev3+gabc/justfile" in result.stderr
     assert "src/version/__init__.py" not in result.stderr
+
+
+def test_check_dist_allows_the_root_directory_entry_in_the_sdist(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    with tarfile.open(dist / "mlc_chakra-1.2.3.tar.gz", "w:gz") as sdist:
+        root_dir = tarfile.TarInfo("mlc_chakra-1.2.3/")
+        root_dir.type = tarfile.DIRTYPE
+        sdist.addfile(root_dir)
+        for name in ("PKG-INFO", "pyproject.toml", "src/version/__init__.py", "mlc_chakra.egg-info/PKG-INFO"):
+            sdist.addfile(tarfile.TarInfo(f"mlc_chakra-1.2.3/{name}"), io.BytesIO(b""))
+    (dist / "mlc_chakra-1.2.3-py3-none-any.whl").write_bytes(b"")
+    uv_stub = """case "$1" in
+    venv)
+        mkdir -p "$3/bin"
+        printf '#!/usr/bin/env bash\\necho "1.2.3 1.2.3"\\n' > "$3/bin/python"
+        chmod +x "$3/bin/python"
+        ;;
+esac"""
+    result, _ = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, {"uv": uv_stub})
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert "reports 1.2.3" in result.stdout
+
+
+def test_check_dist_fails_loudly_when_grep_errors(tmp_path: Path) -> None:
+    dist = _dist(tmp_path, "1.2.3")
+    stubs = {"grep": "echo 'grep: simulated error' >&2; exit 2", "uv": ""}
+    result, calls = _run("check_dist.sh", [str(dist), "1.2.3"], tmp_path, stubs)
+    assert result.returncode == 2
+    assert "grep: simulated error" in result.stderr
+    assert not any(c.startswith("uv ") for c in calls)
