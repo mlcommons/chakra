@@ -1,5 +1,6 @@
 import gzip
 import json
+import zlib
 from pathlib import Path
 
 import pytest
@@ -35,3 +36,41 @@ def test_gzip_name_on_a_plain_file_is_an_error(tmp_path: Path) -> None:
 def test_gzipped_file_without_a_gz_name_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(HostTraceError, match="the file is gzip-compressed, but its name does not end in gz"):
         read_trace_json(str(_write(tmp_path, "host.json", {}, True)))
+
+
+def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        read_trace_json(str(tmp_path / "missing.json"))
+
+
+def test_corrupt_plain_json_raises_json_decode_error(tmp_path: Path) -> None:
+    path = tmp_path / "corrupt.json"
+    path.write_text("{invalid json", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        read_trace_json(str(path))
+
+
+def test_empty_files_are_rejected(tmp_path: Path) -> None:
+    plain = tmp_path / "empty.json"
+    plain.write_bytes(b"")
+    with pytest.raises(json.JSONDecodeError):
+        read_trace_json(str(plain))
+
+    gz = tmp_path / "empty.json.gz"
+    gz.write_bytes(b"")
+    with pytest.raises(HostTraceError, match="not gzip-compressed"):
+        read_trace_json(str(gz))
+
+
+def test_corrupt_gzip_stream_raises_decompression_error(tmp_path: Path) -> None:
+    path = tmp_path / "corrupt.json.gz"
+    path.write_bytes(b"\x1f\x8b\x08\x00" + b"\xff" * 24)
+    with pytest.raises((gzip.BadGzipFile, EOFError, zlib.error, OSError)):
+        read_trace_json(str(path))
+
+
+def test_gzip_with_corrupt_json_raises_json_decode_error(tmp_path: Path) -> None:
+    path = tmp_path / "bad_payload.json.gz"
+    path.write_bytes(gzip.compress(b"{not valid json"))
+    with pytest.raises(json.JSONDecodeError):
+        read_trace_json(str(path))
