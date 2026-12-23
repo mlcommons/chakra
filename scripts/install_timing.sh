@@ -126,7 +126,7 @@ count() {
         log="${OUT}/$(log_name "${step}").log"
         logs+=("${log}")
         downloads "${log}" >"${OUT}/downloads_${step}.txt"
-        n="$(wc -l <"${OUT}/downloads_${step}.txt")"
+        n="$(wc -l <"${OUT}/downloads_${step}.txt" | tr -d '[:space:]')"
         total=$((total + n))
         # With no cache, a file that a later step needs again is downloaded again, and counts again.
         echo "${step}_downloads=${n}" >>"${OUT}/metrics.txt"
@@ -134,7 +134,7 @@ count() {
     downloads "${logs[@]}" >"${OUT}/downloads.txt"
     {
         echo "downloads=${total}"
-        echo "distinct_files=$(wc -l <"${OUT}/downloads.txt")"
+        echo "distinct_files=$(wc -l <"${OUT}/downloads.txt" | tr -d '[:space:]')"
         echo "network_retries=$(cat "${logs[@]}" | grep -cE 'Retrying|Connection interrupted' || true)"
     } >>"${OUT}/metrics.txt"
 }
@@ -254,7 +254,7 @@ run_variant() {
         run_step hta step4_hta timed step_hta
     fi
     local last
-    last="${OUT}/freeze_after_$(log_name "${STEPS[-1]}").txt"
+    last="${OUT}/freeze_after_$(log_name "${STEPS[${#STEPS[@]}-1]}").txt"
     if [[ -f "${last}" ]]; then
         cp "${last}" "${OUT}/freeze.txt"
     fi
