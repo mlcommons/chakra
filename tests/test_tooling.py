@@ -176,6 +176,8 @@ REQUIRED_RECIPES = {
     "lint",
     "types",
     "test",
+    "test-fast",
+    "cov",
     "gate",
     "lint-scripts",
     "lock-check",
@@ -252,7 +254,7 @@ def test_lint_recipe_checks_formatting() -> None:
 # The workflows that run our own commands. They call `just`, so CI runs what the contributor runs.
 JUST_WORKFLOWS = {
     "python_lint.yml": ("python-lint", {"lint", "types"}),
-    "python_tests.yml": ("python-tests", {"proto-check", "test", "proto-smoke"}),
+    "python_tests.yml": ("python-tests", {"proto-check", "cov", "proto-smoke"}),
     "clean_install_tests.yml": ("clean-install", {"clean-install"}),
     "dev_gate.yml": ("dev-gate", {"gate"}),  # not a required check (#263)
 }
@@ -604,3 +606,16 @@ def test_developer_guide_uses_one_word_for_one_meaning() -> None:
     assert "## Daily steps" in guide
     assert "Daily workflow" not in guide
     assert "daily workflow" not in (ROOT / "README.md").read_text()
+
+
+def test_coverage_source_covers_every_src_module() -> None:
+    coverage = _pyproject()["tool"]["coverage"]
+    assert coverage["run"]["branch"] is True
+    assert coverage["run"]["source"] == ["src"]
+    assert coverage["report"]["include_namespace_packages"] is True
+
+
+def test_ci_enforces_coverage_floor() -> None:
+    assert "--cov-fail-under=" in _workflow_texts()["python_tests.yml"]
+    assert "--cov" in _recipe_body("cov")
+    assert "--cov" in _recipe_body("test-fast")
