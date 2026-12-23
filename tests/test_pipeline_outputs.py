@@ -372,7 +372,7 @@ def _regenerate() -> None:
         _convert(out / "simple_onerank" / "linked.0.json", out / "simple_onerank" / "linked.0.et")
         _convert(host, out / "simple_onerank" / "host.0.et")
         _convert(v102, out / "1.0.2-chakra.0.0.4" / "host.et")
-        for name in OUTPUTS + ("README.txt",):
+        for name in (*OUTPUTS, "README.txt"):
             _extract(REFERENCES, f"reference_outputs/{name}", root / "old" / name)
         paragraphs = (root / "old" / "README.txt").read_text().split("\n\n")
         starts = ("Recorded with", "Regenerated on")

@@ -99,7 +99,8 @@ def test_proto_smoke_stops_at_the_first_failing_import(tmp_path: Path) -> None:
 
 def _protobuf_floor() -> Callable[[list[str]], str]:
     spec = importlib.util.spec_from_file_location("protobuf_floor", SCRIPTS / "protobuf_floor.py")
-    assert spec and spec.loader
+    assert spec
+    assert spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.protobuf_floor
@@ -116,7 +117,7 @@ def test_protobuf_floor_reads_the_lower_bound_in_any_order() -> None:
     [["protobuf<8,>=6.31"], ["protobuf<8"], ["protobuf>=6.31.1.post1"], ["protobuf-stubs>=1.0.0"], []],
 )
 def test_protobuf_floor_rejects_a_missing_or_short_lower_bound(requirements: list[str]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="protobuf"):
         _protobuf_floor()(requirements)
 
 
@@ -181,6 +182,7 @@ def test_run_on_git_files_needs_patterns_and_a_command(tmp_path: Path, args: lis
 
 
 # Slow: builds the package. It needs uv and a network. Run it with CHAKRA_TEST_SLOW=1 (`just test-slow`).
+@pytest.mark.slow
 @pytest.mark.skipif(
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
     reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
@@ -207,6 +209,7 @@ def test_wheel_check_catches_a_file_that_is_missing_from_the_wheel(tmp_path: Pat
 
 
 # Slow: builds the package. It needs uv and a network. Run it with CHAKRA_TEST_SLOW=1 (`just test-slow`).
+@pytest.mark.slow
 @pytest.mark.skipif(
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
     reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
@@ -245,6 +248,7 @@ def _copy_checkout(copy: Path) -> Path:
 
 
 # Slow: builds the package. It needs uv and a network.
+@pytest.mark.slow
 @pytest.mark.skipif(
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
     reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
@@ -292,6 +296,7 @@ def test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_trac
 
 
 # Slow: it needs a network.
+@pytest.mark.slow
 @pytest.mark.skipif(os.environ.get("CHAKRA_TEST_SLOW") != "1", reason="set CHAKRA_TEST_SLOW=1 to run")
 def test_gen_proto_check_catches_a_proto_change_without_the_generated_files(tmp_path: Path) -> None:
     copy = tmp_path / "copy"  # never write into the repository

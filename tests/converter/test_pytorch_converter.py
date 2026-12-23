@@ -101,7 +101,7 @@ def test_host_trace_metadata_and_nodes(sample_pytorch_data: Dict) -> None:
 
 def test_convert_json_to_protobuf_nodes(sample_pytorch_data: Dict) -> None:
     converter = PyTorchConverter()
-    json_metadata, json_node_map = load_for_conversion(sample_pytorch_data)
+    _json_metadata, json_node_map = load_for_conversion(sample_pytorch_data)
     chakra_nodes = {}
     converter.convert_json_to_protobuf_nodes(json_node_map, chakra_nodes)
     assert len(chakra_nodes) == 2
@@ -111,7 +111,7 @@ def test_convert_json_to_protobuf_nodes(sample_pytorch_data: Dict) -> None:
 
 def test_convert_ctrl_dep_to_data_dep(sample_pytorch_data: Dict) -> None:
     converter = PyTorchConverter()
-    json_metadata, json_node_map = load_for_conversion(sample_pytorch_data)
+    _json_metadata, json_node_map = load_for_conversion(sample_pytorch_data)
     chakra_nodes = {}
     converter.convert_json_to_protobuf_nodes(json_node_map, chakra_nodes)
     root_node = chakra_nodes[1]
@@ -192,7 +192,7 @@ def test_convert_adds_cross_stream_dependency(gpu_trace: Dict) -> None:
     assert set(converted_nodes(gpu_trace)[5].data_deps) == {3, 4}
 
 
-@pytest.mark.parametrize("prior_ts, ts", [(300, 100), (300, 300), (None, 300), (100, None)])
+@pytest.mark.parametrize(("prior_ts", "ts"), [(300, 100), (300, 300), (None, 300), (100, None)])
 def test_convert_skips_sync_dependency_not_earlier(gpu_trace: Dict, prior_ts, ts) -> None:
     gpu_trace["nodes"][3]["ts"] = prior_ts
     gpu_trace["nodes"][4]["ts"] = ts
@@ -216,7 +216,7 @@ def test_write_chakra_et(mock_file: MagicMock, sample_pytorch_data: Dict) -> Non
 
 
 @pytest.mark.parametrize(
-    "pytorch_node_data, expected_type",
+    ("pytorch_node_data", "expected_type"),
     [
         ({"name": "process_group:init", "is_gpu_op": False, "is_metadata_op": True}, METADATA_NODE),
         ({"name": "ncclKernel", "is_gpu_op": True, "is_metadata_op": False}, COMM_COLL_NODE),
@@ -251,7 +251,7 @@ def test_get_protobuf_node_type_from_json_node(pytorch_node_data: Dict, expected
 
 
 @pytest.mark.parametrize(
-    "name, expected_comm_type",
+    ("name", "expected_comm_type"),
     [
         ("allreduce", ALL_REDUCE),
         ("alltoall", ALL_TO_ALL),

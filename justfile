@@ -21,17 +21,15 @@ fmt:
 lint:
     uv run ruff format --check --diff .
     uv run ruff check .
-    uv run vulture src/ tests/
+    uv run vulture src/ tests/ scripts/
 
 # Lint the shell scripts in scripts/ with shellcheck
 lint-scripts:
     uvx --from shellcheck-py==0.11.0.1 shellcheck scripts/*.sh
 
-# Only the dev tools are installed, as in CI. Every Python file that git does not ignore is checked, new files too.
-# Pyright must not scan .venv. With the project installed, pyright reports more issues than CI does.
-# Type check with pyright, as CI does
+# Type check with pyright in the synced environment
 types:
-    scripts/run_on_git_files.sh '*.py' -- uv run --isolated --only-group dev pyright
+    scripts/run_on_git_files.sh '*.py' -- uv run pyright
 
 # Unit tests, with `python -m pytest` as CI does. Add pytest options after the name, for example `just test -k trace_link`
 [positional-arguments]
@@ -40,7 +38,7 @@ test *args:
 
 # The slow tests build the package and run gen_proto. They need a network.
 test-slow:
-    CHAKRA_TEST_SLOW=1 uv run python -m pytest tests/test_tooling.py tests/test_scripts.py -k "test_editable_install_builds_and_imports or test_wheel_check_catches_a_file_that_is_missing_from_the_wheel or test_wheel_check_catches_a_version_that_does_not_come_from_the_tag or test_gen_proto_check_catches_a_proto_change_without_the_generated_files or test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track"
+    CHAKRA_TEST_SLOW=1 uv run python -m pytest -m slow tests
 
 # It imports the generated modules with the newest protobuf, then with the lowest one that pyproject.toml allows.
 # The CI "Protobuf Gencode/Runtime Smoke Test"

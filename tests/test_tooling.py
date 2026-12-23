@@ -108,6 +108,7 @@ def test_git_archives_carry_the_version() -> None:
 
 
 # Slow: builds the package. It needs uv and network. Run it with CHAKRA_TEST_SLOW=1.
+@pytest.mark.slow
 @pytest.mark.skipif(
     os.environ.get("CHAKRA_TEST_SLOW") != "1" or shutil.which("uv") is None,
     reason="set CHAKRA_TEST_SLOW=1 and install uv to run",
@@ -155,6 +156,7 @@ def test_pytest_runs_the_tests_folder_and_rejects_unknown_markers() -> None:
     options = _pyproject()["tool"]["pytest"]["ini_options"]
     assert options["testpaths"] == ["tests"]
     assert "--strict-markers" in options["addopts"]
+    assert any(marker.startswith("slow:") for marker in options["markers"])
 
 
 def test_pytest_puts_the_repository_folder_on_the_import_path() -> None:
@@ -244,9 +246,10 @@ def test_test_recipe_uses_python_dash_m_pytest() -> None:
     assert "python -m pytest" in _recipe_body("test")
 
 
-def test_lint_recipe_checks_formatting() -> None:
-    # CI checks the format (`ruff format --check`). The justfile must check it too.
-    assert "ruff format --check" in _recipe_body("lint")
+def test_lint_recipe_checks_formatting_and_vulture() -> None:
+    body = _recipe_body("lint")
+    assert "ruff format --check" in body
+    assert "vulture src/ tests/ scripts/" in body
 
 
 # The workflows that run our own commands. They call `just`, so CI runs what the contributor runs.
@@ -366,7 +369,8 @@ def test_release_publishes_with_trusted_publishing_only() -> None:
     assert re.search(r"^      id-token: write", publish, re.MULTILINE)
     assert text.count("id-token:") == 1
     assert re.search(r"^      name: pypi$", publish, re.MULTILINE)
-    assert "secrets." not in text and "password" not in text
+    assert "secrets." not in text
+    assert "password" not in text
 
 
 def test_every_top_level_path_is_either_packaged_or_left_out_of_the_sdist() -> None:
@@ -398,12 +402,16 @@ def test_dependabot_updates_the_actions_and_the_lock() -> None:
 
 
 def test_types_recipe_matches_ci_and_skips_the_venv() -> None:
-    # CI runs pyright where only the dev tools exist. With the project installed, pyright also reports issues that CI
-    # never sees. A full-environment check belongs to the later hardening work, not to this gate.
-    # Pyright must also not scan the project's .venv (thousands of files, over a minute): give it the tracked files.
     body = _recipe_body("types")
-    assert "--only-group dev" in body
-    assert "scripts/run_on_git_files.sh '*.py' --" in body
+    assert "--only-group" not in body
+    assert "--isolated" not in body
+    assert "scripts/run_on_git_files.sh '*.py' -- uv run pyright" in body
+    pyright = _pyproject()["tool"]["pyright"]
+    assert pyright["typeCheckingMode"] == "standard"
+    assert pyright["pythonVersion"] == (ROOT / ".python-version").read_text().strip()
+    assert any(
+        env.get("root") == "src" and env.get("reportMissingImports") is True for env in pyright["executionEnvironments"]
+    )
 
 
 def test_actrc_maps_ubuntu_latest_and_stays_portable() -> None:
@@ -441,11 +449,8 @@ def test_gate_includes_the_editable_install_and_protobuf_checks() -> None:
     # The gate checks both ways to install the package: editable (what `uv sync` does) and the built wheel (what
     # `pip install .` and the CI clean-install job use).
     assert {"test-slow", "proto-check", "proto-smoke", "wheel-check"} <= set(_recipes()["gate"])
-    assert "test_editable_install_builds_and_imports" in _recipe_body("test-slow")
-    assert "test_wheel_check_catches_a_file_that_is_missing_from_the_wheel" in _recipe_body("test-slow")
-    assert "test_wheel_check_catches_a_version_that_does_not_come_from_the_tag" in _recipe_body("test-slow")
-    assert "test_gen_proto_check_catches_a_proto_change_without_the_generated_files" in _recipe_body("test-slow")
-    assert "test_the_sdist_and_the_wheels_hold_no_file_that_git_ignores_or_does_not_track" in _recipe_body("test-slow")
+    assert "CHAKRA_TEST_SLOW=1" in _recipe_body("test-slow")
+    assert "-m slow" in _recipe_body("test-slow")
     assert _recipe_body("proto-smoke") == "scripts/proto_smoke.sh"
     # A bare `uv python find` can return the Python of .venv. It also finds only an installed Python, and a CI runner
     # has none, so the recipes install the version of .python-version first and then ask for it by name.

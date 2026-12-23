@@ -85,17 +85,19 @@ def test_process_thread_inter_thread_order(mock_find_last, trace_linker):
 
 
 @patch("concurrent.futures.Future.result")
-@patch("chakra.src.trace_link.trace_linker.TraceLinker.process_thread_inter_thread_order")
-def test_enforce_inter_thread_order_exception(mock_process_thread, mock_future_result, trace_linker):
+def test_enforce_inter_thread_order_exception(mock_future_result, trace_linker):
     mock_future_result.side_effect = Exception("Test Exception")
     kineto_tid_cpu_ops_map = {1: [MagicMock(spec=KinetoOperator)]}
 
-    with pytest.raises(Exception, match="Test Exception"):
+    with (
+        patch("chakra.src.trace_link.trace_linker.TraceLinker.process_thread_inter_thread_order"),
+        pytest.raises(Exception, match="Test Exception"),
+    ):
         trace_linker.enforce_inter_thread_order(kineto_tid_cpu_ops_map)
 
 
 @pytest.mark.parametrize(
-    "trace_events, critical_path_edges, expected_result",
+    ("trace_events", "critical_path_edges", "expected_result"),
     [
         (
             {0: {"args": {"External id": 1}, "name": "event_0"}, 1: {"args": {"External id": 2}, "name": "event_1"}},
@@ -196,7 +198,7 @@ def test_load_sync_dependencies_missing_external_id(mock_trace, mock_critical_pa
 
 
 @pytest.mark.parametrize(
-    "sync_deps, current_tid, ops_by_tid, expected_sync_deps",
+    ("sync_deps", "current_tid", "ops_by_tid", "expected_sync_deps"),
     [
         (
             {1: [10, 20], 2: [30, 40]},
@@ -234,7 +236,7 @@ def test_process_thread_sync_dep(sync_deps, current_tid, ops_by_tid, expected_sy
 
 
 @pytest.mark.parametrize(
-    "op, sorted_kineto_cpu_ops, sorted_kineto_cpu_op_ts, expected_result",
+    ("op", "sorted_kineto_cpu_ops", "sorted_kineto_cpu_op_ts", "expected_result"),
     [
         # Case 1: One operator after the given timestamp
         (
@@ -292,7 +294,7 @@ def test_find_closest_start_kineto_op(
 
 
 @pytest.mark.parametrize(
-    "ops_by_tid, exclude_tid, timestamp, expected_result",
+    ("ops_by_tid", "exclude_tid", "timestamp", "expected_result"),
     [
         (
             {
@@ -453,8 +455,15 @@ def test_find_parent_cpu_op(mock_find_closest_op, trace_linker):
 
 
 @pytest.mark.parametrize(
-    "host_op, kineto_op, expected_linked_gpu_ops, expected_inclusive_dur, expected_exclusive_dur, "
-    "expected_timestamp, expected_inter_thread_dep",
+    (
+        "host_op",
+        "kineto_op",
+        "expected_linked_gpu_ops",
+        "expected_inclusive_dur",
+        "expected_exclusive_dur",
+        "expected_timestamp",
+        "expected_inter_thread_dep",
+    ),
     [
         (
             MagicMock(spec=HostNode, id=1),
@@ -598,7 +607,7 @@ def test_link_gpu_ops(trace_linker):
 @patch("chakra.src.trace_link.trace_linker.TraceLinker.process_op_and_dependents")
 def test_construct_et_plus_data(mock_process_op_and_dependents, trace_linker):
     host_trace_data = {"nodes": [{"id": 1}, {"id": 2}]}
-    mock_process_op_and_dependents.side_effect = lambda x, *args: [{"id": x["id"] + 2}]
+    mock_process_op_and_dependents.side_effect = lambda x, *_args: [{"id": x["id"] + 2}]
 
     host_op_id_to_kineto_ops_map = {1: [], 2: []}
     host_op_id_to_inclusive_dur_map = {1: 100, 2: 200}
@@ -689,7 +698,7 @@ def test_enforce_stream_wait_dep_without_operator_pair(trace_linker, stream_wait
 
 
 @pytest.mark.parametrize(
-    "orig_op_id, cpu_op, kineto_gpu_ops, expected_ids, expected_fields",
+    ("orig_op_id", "cpu_op", "kineto_gpu_ops", "expected_ids", "expected_fields"),
     [
         (
             1,
