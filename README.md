@@ -8,7 +8,7 @@ Chakra is under active development as a [MLCommons](https://mlcommons.org/en)® 
 
 ## Where to start
 
-- **Use Chakra:** read the [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md).
+- **Use Chakra:** read the [User Guide](https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md).
 - **Change Chakra:** read the [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md).
 
 ## Install
@@ -21,9 +21,9 @@ source chakra_env/bin/activate
 uv pip install mlc-chakra
 ```
 
-To use `venv` and `pip` instead of [uv](https://docs.astral.sh/uv/), see the [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md#alternative-install-with-pip).
+To use `venv` and `pip` instead of [uv](https://docs.astral.sh/uv/), see the [User Guide](https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md#alternative-install-with-pip).
 
-The [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
+The [User Guide](https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md) has a quick start, a troubleshooting section and a description of each tool.
 
 ## Development
 
@@ -38,7 +38,7 @@ The [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELO
 
 ## Documentation
 
-- [User Guide](https://github.com/mlcommons/chakra/blob/main/USER_GUIDE.md)
+- [User Guide](https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md)
 - [Development Guide](https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)
 - [Chakra Wiki](https://github.com/mlcommons/chakra/wiki)
 - [Chakra Traces Library](https://github.com/mlcommons/chakra/wiki/Chakra-Trace-Library)

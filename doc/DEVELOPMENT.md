@@ -1,7 +1,7 @@
 # Development Guide
 
 This guide is for people who change the Chakra code. It shows how to set up your computer, check a change, and run the CI workflows there.
-If you only want to use Chakra, read the [User Guide](../USER_GUIDE.md).
+If you only want to use Chakra, read the [User Guide](USER_GUIDE.md).
 
 ## Terms
 
