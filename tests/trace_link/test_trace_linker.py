@@ -781,6 +781,54 @@ def test_process_dependent_gpu_ops(trace_linker, orig_op_id, cpu_op, kineto_gpu_
             assert updated_gpu_op["pg_name"] == kineto_gpu_op_objects[i].pg_name
 
 
+def test_process_dependent_gpu_ops_shallow_copy(trace_linker):
+    """process_dependent_gpu_ops should shallow-copy cpu_op rather than deep-copying nested values."""
+    attrs = [{"name": "op_schema", "type": "string", "value": "aten::mm"}]
+    inputs = {"values": [1, 2], "shapes": [[4, 4]], "types": ["Tensor(float)"]}
+    outputs = {"values": [3], "shapes": [[4, 4]], "types": ["Tensor(float)"]}
+    cpu_op = {
+        "id": 1,
+        "name": "aten::mm",
+        "ctrl_deps": 0,
+        "inputs": inputs,
+        "outputs": outputs,
+        "attrs": attrs,
+        "cat": "cpu_op",
+        "ph": "X",
+        "ts": 100,
+        "inclusive_dur": 50,
+        "exclusive_dur": 50,
+    }
+
+    gpu_op = MagicMock(spec=KinetoOperator)
+    gpu_op.timestamp = 110
+    gpu_op.category = "kernel"
+    gpu_op.name = "gemm_kernel"
+    gpu_op.phase = "X"
+    gpu_op.inclusive_dur = 20
+    gpu_op.exclusive_dur = 20
+    gpu_op.stream = 7
+    gpu_op.pg_name = None
+    gpu_op.is_inter_gpu_comms_op.return_value = False
+    gpu_op.sync_dep = []
+    gpu_op.stream_wait_dep = []
+
+    updated_gpu_ops = trace_linker.process_dependent_gpu_ops(cpu_op, 1, {1: [gpu_op]})
+
+    assert len(updated_gpu_ops) == 1
+    new_gpu_op = updated_gpu_ops[0]
+    assert new_gpu_op is not cpu_op
+    assert new_gpu_op["attrs"] is attrs
+    assert new_gpu_op["inputs"] is inputs
+    assert new_gpu_op["outputs"] is outputs
+    # Top-level fields on cpu_op must remain untouched
+    assert cpu_op["id"] == 1
+    assert cpu_op["name"] == "aten::mm"
+    assert "stream" not in cpu_op
+    # Empty dependent list still returns []
+    assert trace_linker.process_dependent_gpu_ops(cpu_op, 1, {}) == []
+
+
 @patch("builtins.open", new_callable=MagicMock)
 @patch("json.dump")
 def test_dump_chakra_execution_trace_plus(mock_json_dump, mock_open, trace_linker):
