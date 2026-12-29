@@ -1043,8 +1043,7 @@ class TraceLinker:
         """
         Create and return a list of GPU operators that are dependent on a specific CPU operator.
 
-        The GPU operators are shallow copies of the existing operators with updated IDs and other relevant
-        fields from the CPU operator.
+        The GPU operators are shallow copies of `cpu_op` with updated IDs and other relevant fields.
 
         Args:
             cpu_op (Dict): The Chakra host CPU operator.
@@ -1058,14 +1057,16 @@ class TraceLinker:
         updated_gpu_ops = []
         dependent_gpu_ops = host_op_id_to_kineto_ops_map.get(orig_op_id, [])
         for gpu_op in sorted(dependent_gpu_ops, key=lambda x: x.timestamp):
+            # Nested values (inputs, outputs, attrs, ...) are shared: nothing below mutates them, only top-level keys.
+            # Clear sync_dep/sync_dep_to so in-place appends on GPU ops never mutate cpu_op or HostTrace.raw.
             new_gpu_op = dict(cpu_op)
+            new_gpu_op.pop("sync_dep", None)
+            new_gpu_op.pop("sync_dep_to", None)
             new_gpu_op_id = self.id_assigner.generate_new_id()
             new_gpu_op.update(
                 {
                     "id": new_gpu_op_id,
                     "ctrl_deps": orig_op_id,
-                    "inputs": cpu_op["inputs"],
-                    "outputs": cpu_op["outputs"],
                     "cat": gpu_op.category,
                     "name": gpu_op.name,
                     "ph": gpu_op.phase,

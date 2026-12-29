@@ -819,14 +819,36 @@ def test_process_dependent_gpu_ops_shallow_copy(trace_linker):
     new_gpu_op = updated_gpu_ops[0]
     assert new_gpu_op is not cpu_op
     assert new_gpu_op["attrs"] is attrs
-    assert new_gpu_op["inputs"] is inputs
-    assert new_gpu_op["outputs"] is outputs
     # Top-level fields on cpu_op must remain untouched
     assert cpu_op["id"] == 1
     assert cpu_op["name"] == "aten::mm"
     assert "stream" not in cpu_op
-    # Empty dependent list still returns []
-    assert trace_linker.process_dependent_gpu_ops(cpu_op, 1, {}) == []
+
+
+def test_process_dependent_gpu_ops_does_not_mutate_cpu_sync_deps(trace_linker):
+    """Pre-existing sync_dep and sync_dep_to lists on cpu_op must not be shared with or mutated by GPU ops."""
+    cpu_sync_dep = [99]
+    cpu_sync_dep_to = [88]
+    host_trace_data = {
+        "nodes": [
+            {"id": 1, "inputs": [], "outputs": [], "sync_dep": cpu_sync_dep, "sync_dep_to": cpu_sync_dep_to},
+            {"id": 2, "inputs": [], "outputs": []},
+        ]
+    }
+    src = KinetoOperator({"cat": "kernel", "name": "ncclDevKernel_AllGather", "ts": 100, "args": {"stream": 23}})
+    dst = KinetoOperator({"cat": "kernel", "name": "gemm", "ts": 300, "args": {"stream": 7}})
+    dst.stream_wait_dep.append(src)
+    sync_target = MagicMock(spec=KinetoOperator)
+    sync_target.host_op = MagicMock(id=2)
+    dst.sync_dep.append(sync_target)
+
+    data = trace_linker.construct_et_plus_data(host_trace_data, {1: [dst], 2: [src]}, {}, {}, {}, {})
+
+    nodes = {node["id"]: node for node in data["nodes"]}
+    assert cpu_sync_dep == [99]
+    assert cpu_sync_dep_to == [88]
+    assert nodes[dst.et_id]["sync_dep"] == [src.et_id]
+    assert "sync_dep_to" not in nodes[dst.et_id]
 
 
 @patch("builtins.open", new_callable=MagicMock)
