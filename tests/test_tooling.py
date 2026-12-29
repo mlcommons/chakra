@@ -509,8 +509,17 @@ def test_readme_has_a_short_development_section() -> None:
     assert "(https://github.com/mlcommons/chakra/blob/main/doc/DEVELOPMENT.md)" in section  # absolute: PyPI shows it
 
 
+def test_readme_and_package_metadata_link_to_the_user_guide() -> None:
+    # PyPI renders the README outside the checkout, so these links must be absolute.
+    guide = "https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md"
+    assert _pyproject()["project"]["urls"]["Documentation"] == guide
+    readme = (ROOT / "README.md").read_text()
+    assert f"({guide})" in _section(readme, "## Where to start")
+    assert f"({guide}#alternative-install-with-pip)" in _section(readme, "## Install")
+
+
 def test_relative_links_in_the_docs_resolve() -> None:
-    for name in ("README.md", "USER_GUIDE.md", "CONTRIBUTING.md", "doc/DEVELOPMENT.md"):
+    for name in ("README.md", "USER_GUIDE.md", "CONTRIBUTING.md", "doc/USER_GUIDE.md", "doc/DEVELOPMENT.md"):
         text = (ROOT / name).read_text()
         for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
             if not target.startswith(("http://", "https://", "mailto:")):
@@ -519,7 +528,7 @@ def test_relative_links_in_the_docs_resolve() -> None:
 
 def test_docs_name_only_recipes_that_exist() -> None:
     recipes = set(_recipes())
-    for name in ("README.md", "USER_GUIDE.md", "doc/DEVELOPMENT.md"):
+    for name in ("README.md", "doc/USER_GUIDE.md", "doc/DEVELOPMENT.md"):
         text = (ROOT / name).read_text()
         for recipe in re.findall(r"(?:^|`|\$ )just ([a-z][\w-]*)", text, re.MULTILINE):
             assert recipe in recipes, f"{name} names a recipe that does not exist: just {recipe}"
@@ -528,11 +537,11 @@ def test_docs_name_only_recipes_that_exist() -> None:
 def test_new_docs_use_short_sentences() -> None:
     # A simple check for Simplified Technical English: at most 25 words in a sentence.
     readme = (ROOT / "README.md").read_text()
-    user_guide = (ROOT / "USER_GUIDE.md").read_text()
+    user_guide = (ROOT / "doc/USER_GUIDE.md").read_text()
     texts = {
         "doc/DEVELOPMENT.md": (ROOT / "doc/DEVELOPMENT.md").read_text(),
         "README.md Development": _section(readme, "## Development"),
-        "USER_GUIDE.md Installation": _section(user_guide, "## Installation"),
+        "doc/USER_GUIDE.md Installation": _section(user_guide, "## Installation"),
     }
     for name, text in texts.items():
         for sentence in _prose_sentences(text):
@@ -554,7 +563,7 @@ def test_developer_guide_says_what_to_use_on_windows() -> None:
 
 def test_user_guide_installs_with_uv_and_keeps_pip_as_the_alternative() -> None:
     # uv is the main path. End users can still install from PyPI with pip (#264).
-    user_guide = (ROOT / "USER_GUIDE.md").read_text()
+    user_guide = (ROOT / "doc/USER_GUIDE.md").read_text()
     pypi = _section(user_guide, "### Install from PyPI")
     for command in ("uv venv", "uv pip install mlc-chakra"):
         assert command in pypi

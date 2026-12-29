@@ -27,9 +27,14 @@ echo "$listing"
 # A version holds dots, and a local version a +. Match them as text.
 prefix=${version//./\\.}
 prefix="mlc_chakra-${prefix//+/\\+}"
-allowed="^$prefix/(|PKG-INFO|setup\.cfg|README\.md|LICENSE\.md|pyproject\.toml|setup\.py|(src|schema|mlc_chakra\.egg-info)/.*)$"
-unexpected=$(grep -vE "$allowed" <<<"$listing" || true)
-if [ -n "$unexpected" ]; then
+allowed="^$prefix/(PKG-INFO|setup\.cfg|README\.md|LICENSE\.md|pyproject\.toml|setup\.py|(src|schema|mlc_chakra\.egg-info)/.*)?$"
+rc=0
+unexpected=$(grep -vE "$allowed" <<<"$listing") || rc=$?
+if [ "$rc" -gt 1 ]; then
+    echo "check_dist: failed to check $sdist listing (grep exited $rc)" >&2
+    exit "$rc"
+fi
+if [ "$rc" -eq 0 ]; then
     echo "check_dist: $sdist holds files that do not build the package (see MANIFEST.in):" >&2
     echo "$unexpected" >&2
     exit 1
