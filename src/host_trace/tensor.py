@@ -1,4 +1,13 @@
-from typing import List
+from typing import Any
+
+from .errors import HostTraceError
+
+_MIN_TENSOR_FIELDS = 5
+_VALID_TENSOR_FIELDS = 6
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 class HostTensor:
@@ -6,7 +15,7 @@ class HostTensor:
     Represents a tensor with its associated properties.
 
     Attributes:
-        tensor_data (List[int]): Data of the tensor including tensor_id, storage_id, offset, number of elements, and
+        tensor_data (Any): Data of the tensor including tensor_id, storage_id, offset, number of elements, and
             size of each element in bytes.
 
     Note:
@@ -15,15 +24,27 @@ class HostTensor:
         standalone/execution_trace_observer.cpp#L400
     """
 
-    def __init__(self, tensor_data: List[int]) -> None:
+    def __init__(self, tensor_data: Any) -> None:
         """
         Initialize a HostTensor object with the provided tensor data.
 
         Args:
-            tensor_data (List[int]): Data of the tensor including tensor_id, storage_id, offset, number of elements,
+            tensor_data (Any): Data of the tensor including tensor_id, storage_id, offset, number of elements,
                 and size of each element in bytes.
         """
         self.tensor_data = tensor_data
+
+    def _field(self, index: int, name: str) -> int:
+        if not isinstance(self.tensor_data, list):
+            raise HostTraceError(f"tensor data must be a list to read {name}, got {type(self.tensor_data).__name__}")
+        if len(self.tensor_data) < _MIN_TENSOR_FIELDS:
+            raise HostTraceError(
+                f"tensor data has {len(self.tensor_data)} element(s); need at least {_MIN_TENSOR_FIELDS} to read {name}"
+            )
+        value = self.tensor_data[index]
+        if not _is_int(value):
+            raise HostTraceError(f"tensor field {name} at index {index} must be an int, got {value!r}")
+        return value
 
     def is_valid(self) -> bool:
         """
@@ -34,8 +55,8 @@ class HostTensor:
         """
         return (
             isinstance(self.tensor_data, list)
-            and len(self.tensor_data) == 6
-            and all(isinstance(item, int) for item in self.tensor_data)
+            and len(self.tensor_data) == _VALID_TENSOR_FIELDS
+            and all(_is_int(item) for item in self.tensor_data)
         )
 
     @property
@@ -46,7 +67,7 @@ class HostTensor:
         Returns
             int: Tensor ID.
         """
-        return self.tensor_data[0]
+        return self._field(0, "tensor_id")
 
     @property
     def storage_id(self) -> int:
@@ -56,7 +77,7 @@ class HostTensor:
         Returns
             int: Storage ID.
         """
-        return self.tensor_data[1]
+        return self._field(1, "storage_id")
 
     @property
     def offset(self) -> int:
@@ -66,7 +87,7 @@ class HostTensor:
         Returns
             int: Offset value.
         """
-        return self.tensor_data[2]
+        return self._field(2, "offset")
 
     @property
     def num_elem(self) -> int:
@@ -76,7 +97,7 @@ class HostTensor:
         Returns
             int: Number of elements.
         """
-        return self.tensor_data[3]
+        return self._field(3, "num_elem")
 
     @property
     def elem_bytes(self) -> int:
@@ -86,7 +107,7 @@ class HostTensor:
         Returns
             int: Size of each element in bytes.
         """
-        return self.tensor_data[4]
+        return self._field(4, "elem_bytes")
 
     def has_valid_storage_id(self) -> bool:
         """
