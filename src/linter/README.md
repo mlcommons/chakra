@@ -79,7 +79,7 @@ chakra_linter traces/ --use-case replay --report-output report.md
 - A trace cut at a node boundary or changed in a value, name or size stays valid and reads as READY. The format has no checksum, so the linter cannot detect such damage.
 - `DAG006` (a cycle that needs both `ctrl_deps` and `data_deps`) is an error in every use case: the verdict is NOT SUITABLE and the run exits `1`. A consumer that waits on both fields deadlocks on it. A consumer that orders the two fields separately may tolerate the loop; grade `DAG006` lower for that use case in `[severity]` (see "Change how a use case reads a rule").
 - `MET008` flags a schema older than the converter supports, not a newer one, because the converter only warns about a newer schema.
-- No tool in this repository writes `comm_src` or `comm_dst`, so a converted trace with sends or receives fails `COM005` and `COM006`. Replay and simulator read both as `review` items; a negative peer rank (`COM012`) still gates.
+- No tool in this repository writes `comm_src` or `comm_dst`, so a converted trace with sends or receives fails `COM005` and `COM006`. Replay and simulator read both as `review` items; a negative peer rank (`COM012`) still gates the simulator.
 - The linter pairs no send with a receive: a missing receive passes. It checks plausibility (`TIM006` a node longer than one day, `COM011` a collective above 1 PiB), timing causality (`TIM005` a node that starts before a node it depends on) and a negative peer rank (`COM012`), but only inside one trace. It compares no ranks.
 - It does not compare `start_time_micros` with the `finish_ts` of the header. In the real trace checked, the `finish_ts` window is shorter than one node, so the two do not share a clock, and no rule reads `finish_ts`.
 - Dependency `0` marks a thread root in real traces, so `DAG002` never reports it.
@@ -271,8 +271,8 @@ chakra_linter traces/ --use-case replay --report-output report.md
 - A fact that only one family needs belongs in that family as an accumulator ([task 2](#2-add-a-rule-that-counts-across-nodes)).
 - Edit [index_builder.py](index_builder.py):
 
-1. Add a field to `TraceIndex` with `fact(mode, factory)`. Example: `parent_type: dict[int, int] = fact("update", dict)`.
-2. Pick the mode that folds shards. Use `update` for a dictionary keyed by node ID, `counter` for counts, `nested` for a dictionary of dictionaries, and `union` or `extend` for sets and lists.
+1. Add a field to `TraceIndex` with `fact(mode, factory)`. Example: `parent_type: dict[int, int] = fact("disjoint", dict)`.
+2. Pick the mode that folds shards. Use `disjoint` for a dictionary keyed by node ID, `counter` for counts, `nested` for a dictionary of dictionaries, and `union` or `extend` for sets and lists.
 3. Fill the field in `IndexBuilder.add`, beside `index.name[node_id] = ...`.
 4. Read it in a `@rule` method as `index.parent_type[node_id]`.
 5. Run the tests. `test_every_index_field_declares_how_spans_merge` rejects a field without a mode. `test_parallel_scan.py` rejects a field whose shard merge differs from a one-pass scan.

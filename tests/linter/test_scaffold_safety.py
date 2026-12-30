@@ -1,6 +1,7 @@
 """The new-rule scaffold output and its all-or-nothing writes."""
 
 import ast
+import shutil
 from pathlib import Path
 
 import pytest
@@ -30,8 +31,20 @@ def test_the_scaffold_imports_only_constants_that_exist(severity) -> None:
     assert all(hasattr(rule_config, name) for name in names)
 
 
-def test_a_failed_scaffold_leaves_every_file_unchanged(tmp_path, monkeypatch) -> None:
-    before = {p: p.read_bytes() for p in new_rule.USE_CASES_DIR.glob("*.toml")}
+@pytest.fixture
+def copy(tmp_path, monkeypatch) -> list[Path]:
+    """Point the scaffold at a copy of the shipped family and use case files."""
+    family = tmp_path / "dag_rules.py"
+    family.write_bytes(Path(new_rule.__file__).with_name("dag_rules.py").read_bytes())
+    cases = tmp_path / "use_cases"
+    shutil.copytree(new_rule.USE_CASES_DIR, cases)
+    monkeypatch.setattr(new_rule.inspect, "getfile", lambda _family: str(family))
+    monkeypatch.setattr(new_rule, "USE_CASES_DIR", cases)
+    return [family, *sorted(cases.glob("*.toml"))]
+
+
+def test_a_failed_scaffold_leaves_every_file_unchanged(copy, monkeypatch) -> None:
+    before = {p: p.read_bytes() for p in copy}
 
     def broken(*_args):
         raise ValueError("no [review] table")
@@ -39,13 +52,12 @@ def test_a_failed_scaffold_leaves_every_file_unchanged(tmp_path, monkeypatch) ->
     monkeypatch.setattr(new_rule, "list_for_review", broken)
     with pytest.raises(SystemExit):
         new_rule.main(["DAG", "dag-test-only-name", "COMP_NODE"])
-    assert before == {p: p.read_bytes() for p in new_rule.USE_CASES_DIR.glob("*.toml")}
+    assert before == {p: p.read_bytes() for p in copy}
 
 
-def test_a_read_only_use_case_file_leaves_every_file_unchanged(monkeypatch) -> None:
-    files = [Path(new_rule.__file__).with_name("dag_rules.py"), *new_rule.USE_CASES_DIR.glob("*.toml")]
-    before = {p: p.read_bytes() for p in files}
-    last = files[-1]
+def test_a_read_only_use_case_file_leaves_every_file_unchanged(copy, monkeypatch) -> None:
+    before = {p: p.read_bytes() for p in copy}
+    last = copy[-1]
     real = Path.write_text
 
     def deny(self, *args, **kwargs):
@@ -57,4 +69,4 @@ def test_a_read_only_use_case_file_leaves_every_file_unchanged(monkeypatch) -> N
     with pytest.raises(SystemExit):
         new_rule.main(["DAG", "dag-test-only-name", "COMP_NODE"])
     monkeypatch.undo()
-    assert before == {p: p.read_bytes() for p in files}
+    assert before == {p: p.read_bytes() for p in copy}

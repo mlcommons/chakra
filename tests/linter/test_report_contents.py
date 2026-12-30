@@ -120,7 +120,10 @@ def test_every_format_reports_the_same_rows_and_gating(tmp_path) -> None:
     expected = [(m["ruleId"], m["severity"]) for m in entry["messages"]]
     level = {"note": "info"}
     sarif = json.loads(texts["sarif"])["runs"][0]["results"]
-    assert [(r["ruleId"], level.get(r["level"], r["level"])) for r in sarif] == expected
+    # SARIF downgrades a verdict that does not gate, so no alert rises for it
+    quiet = {m["ruleId"] for m in entry["messages"] if "(not gating)" in m["message"]}
+    expected_sarif = [(r, "info" if r in quiet else sev) for r, sev in expected]
+    assert [(r["ruleId"], level.get(r["level"], r["level"])) for r in sarif] == expected_sarif
     # The console file lists the same rule IDs in the same order
     assert [ln.split()[0] for ln in texts["text"].splitlines() if ln.startswith("  ")] == [r for r, _ in expected]
     # Only the chosen use case gates; every format says so on the other verdict rows
@@ -132,3 +135,40 @@ def test_every_format_reports_the_same_rows_and_gating(tmp_path) -> None:
         lines = texts[fmt].replace("\\", "").splitlines()
         rows = {r: ln for r, _ in expected for ln in lines if r.startswith("SUI") and r in ln and "use" in ln}
         assert {r for r, ln in rows.items() if "(not gating)" in ln} == marked, fmt
+
+
+def test_sarif_downgrades_the_verdicts_that_do_not_gate(tmp_path) -> None:
+    case = tmp_path / "mine.toml"
+    case.write_text(REGRADE, encoding="utf-8")
+    code, log = sarif_of(tmp_path, str(case))
+    run = log["runs"][0]
+    verdicts = {r["ruleId"]: r["level"] for r in run["results"] if r["ruleId"].startswith("SUI")}
+    assert code == 1
+    assert verdicts["SUI900"] == "error"
+    assert {level for rule, level in verdicts.items() if rule != "SUI900"} <= {"note"}
+
+
+def test_sarif_declares_every_rule_it_emits(tmp_path) -> None:
+    code, log = sarif_of(tmp_path, "replay")
+    run = log["runs"][0]
+    declared = [r["id"] for r in run["tool"]["driver"]["rules"]]
+    assert code == 1
+    assert {r["ruleId"] for r in run["results"]} <= set(declared)
+    assert all(declared[r["ruleIndex"]] == r["ruleId"] for r in run["results"])
+
+
+def test_sarif_encodes_a_relative_name_that_is_not_utf8(tmp_path) -> None:
+    result = linter.lint_trace(write_trace(tmp_path / "t.et", [node(1)]))
+    log = reports.CLI_FORMATS["sarif"]([(Path("in/bad\udcff.et"), result)], shipped_rules())
+    assert "in/bad%FF.et" in log
+
+
+def test_lint_trace_accepts_a_path_given_as_text(tmp_path) -> None:
+    trace = write_trace(tmp_path / "t.et", [node(1)])
+    assert linter.lint_trace(str(trace)).values == linter.lint_trace(trace).values
+
+
+def test_a_negative_job_count_is_refused(tmp_path, capsys) -> None:
+    trace = write_trace(tmp_path / "t.et", [node(1)])
+    assert cli.main([str(trace), "--use-case", "replay", "--jobs", "-1", *ARGS]) == 2
+    assert "--jobs" in capsys.readouterr().err

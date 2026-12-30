@@ -27,8 +27,7 @@ The [User Guide](https://github.com/mlcommons/chakra/blob/main/doc/USER_GUIDE.md
 
 ## Tools
 
-- `chakra_linter` grades a finished trace for replay, simulation and analysis. See the [linter guide](src/linter/README.md).
-- The [user guide](doc/USER_GUIDE.md) describes the other tools.
+- `chakra_linter` grades a finished trace for replay, simulation and analysis. See the [linter guide](https://github.com/mlcommons/chakra/blob/main/src/linter/README.md).
 
 ## Development
 

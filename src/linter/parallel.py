@@ -71,10 +71,9 @@ class ShardResult:
 
 def default_jobs() -> int:
     """Pick the worker count from the cores that this process may use."""
-    try:
-        cores = len(os.sched_getaffinity(0))
-    except AttributeError:  # not available on every platform
-        cores = os.cpu_count() or 1
+    # sched_getaffinity is missing on macOS and Windows
+    affinity = getattr(os, "sched_getaffinity", None)
+    cores = len(affinity(0)) if affinity else os.cpu_count() or 1
     return max(1, min(cores, MAX_JOBS))
 
 

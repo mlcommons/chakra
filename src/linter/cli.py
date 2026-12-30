@@ -290,6 +290,8 @@ def require_scan_arguments(parser: argparse.ArgumentParser, args: argparse.Names
 
 def unusable_run(args: argparse.Namespace) -> str:
     """Name what stops a scan before it starts: a missing input or output folder."""
+    if args.jobs < 0:
+        return f"--jobs must not be negative: {args.jobs}"
     for path in args.paths:
         if not path.exists():
             return f"input path does not exist: {path}"

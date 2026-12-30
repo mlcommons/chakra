@@ -10,7 +10,7 @@ from chakra.schema.protobuf.et_def_pb2 import COMM_COLL_NODE, COMM_SEND_NODE, CO
 from chakra.src.linter import parallel
 from chakra.src.linter.catalog import FAMILIES, build_families, shipped_rules
 from chakra.src.linter.dag_rules import DagRules
-from chakra.src.linter.index_builder import IndexBuilder, TraceIndex
+from chakra.src.linter.index_builder import IndexBuilder, TraceIndex, fact
 from chakra.src.linter.linter import lint_trace
 from families import node, write_trace
 
@@ -214,3 +214,14 @@ def test_an_empty_span_is_the_identity_of_every_family_merge(tmp_path: Path, fam
     earlier_empty = copy.deepcopy(empty)
     earlier_empty.merge(copy.deepcopy(built))
     assert facts(earlier_empty) == expected, "merging into an empty earlier span lost or changed a fact"
+
+
+def test_the_worker_count_falls_back_without_cpu_affinity(monkeypatch) -> None:
+    monkeypatch.delattr(parallel.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(parallel.os, "cpu_count", lambda: 3)
+    assert parallel.default_jobs() == 3
+
+
+def test_a_fact_with_an_unknown_merge_mode_fails_at_import() -> None:
+    with pytest.raises(ValueError, match="unknown merge mode"):
+        fact("update", dict)

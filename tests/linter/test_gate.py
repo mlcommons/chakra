@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 from chakra.src.linter import cli
+from chakra.src.linter.catalog import shipped_rules
+from chakra.src.linter.linter import lint_trace
+from chakra.src.linter.reports import CLI_FORMATS, REPORT_FORMATS
 from families import node, write_trace
 
 HEAD = 'id = "SUI900"\nname = "Gate"\ndescription = "Gate text."\n'
@@ -133,11 +136,22 @@ def test_a_trace_name_that_is_not_utf8_keeps_its_verdict(tmp_path, fmt, capsys) 
     folder = tmp_path / "in"
     folder.mkdir()
     trace = Path(os.fsdecode(os.fsencode(folder) + b"/bad\xff.et"))
-    write_trace(trace, [node(1)])
+    try:
+        write_trace(trace, [node(1)])
+    except OSError:  # macOS refuses a name that is not UTF-8
+        pytest.skip("this file system refuses a non-UTF-8 file name")
     report = tmp_path / "r.out"
     code = cli.main([str(folder), "--use-case", "replay", "--report-output", str(report), "--report-format", fmt])
     assert code == 1
     assert "udcff" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["bad\udcff.et", "in/bad\udcff.et"])
+@pytest.mark.parametrize("fmt", ["markdown", "html", "sarif"])
+def test_a_trace_name_that_is_not_utf8_renders_in_memory(tmp_path, fmt, name) -> None:
+    result = lint_trace(write_trace(tmp_path / "t.et", [node(1)]))
+    render = {**REPORT_FORMATS, **CLI_FORMATS}[fmt]
+    assert render([(Path(name), result)], shipped_rules())
 
 
 def test_a_config_file_that_is_not_utf8_is_malformed_not_a_bug(tmp_path, capsys) -> None:

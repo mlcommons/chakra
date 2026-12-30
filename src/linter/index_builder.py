@@ -121,6 +121,8 @@ HELD = "held"
 
 def fact(mode: str, factory: Callable[[], Any]) -> Any:
     """Declare a merged index field: its empty value and how spans fold."""
+    if mode not in MERGE_MODES:
+        raise ValueError(f"unknown merge mode {mode!r}; use one of {sorted(MERGE_MODES)}")
     return field(default_factory=factory, metadata={"merge": mode})
 
 

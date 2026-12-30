@@ -29,7 +29,7 @@ def trace_facts(families: list[RuleFamily], index: TraceIndex) -> dict[str, obje
 
 
 def lint_trace(
-    path: Path,
+    path: Path | str,
     rules: Mapping[str, Rule] | None = None,
     use_cases: Mapping[str, UseCase] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
@@ -47,6 +47,7 @@ def lint_trace(
     total comes from a fast scan once the header decodes.
     `jobs` above 1 lets large traces decode in that many processes.
     """
+    path = Path(path)
     rules = shipped_rules() if rules is None else rules
     use_cases = shipped_use_cases() if use_cases is None else use_cases
     # Registered families in report order: findings list in this order

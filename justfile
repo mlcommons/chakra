@@ -38,11 +38,11 @@ linter *args:
 # Unit tests of the trace linter only. Add pytest options after the name, for example `just test-linter -k gate`
 [positional-arguments]
 test-linter *args:
-    CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests/linter "$@"
+    uv run python -m pytest -vv tests/linter "$@"
 
 # The linter tests on the newest Python, where a deep-nesting guard matters. CI runs it.
 test-linter-newest:
-    UV_PYTHON=3.14 CHAKRA_TOOLING_TESTS=1 uv run python -m pytest -vv tests/linter
+    UV_PYTHON=3.14 uv run python -m pytest -vv tests/linter
 
 # Lint the shell scripts in scripts/ with shellcheck
 lint-scripts:
