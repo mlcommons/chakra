@@ -191,6 +191,34 @@ def test_is_kernel_launch_op(category, name, expected):
 
 
 @pytest.mark.parametrize(
+    "category, name, expected",
+    [
+        ("cuda_runtime", "cudaStreamSynchronize", True),
+        ("cuda_runtime", "cudaDeviceSynchronize", True),
+        ("cuda_runtime", "cudaEventSynchronize", True),
+        ("cuda_runtime", "hipStreamSynchronize", True),
+        ("cuda_runtime", "hipDeviceSynchronize", True),
+        ("cuda_runtime", "hipEventSynchronize", True),
+        ("cuda_runtime", "cudaMemcpy", True),
+        ("cuda_runtime", "cudaMemcpyAsync", True),
+        ("cuda_runtime", "hipMemcpyAsync", True),
+        ("cuda_runtime", "hipMemcpyWithStream", True),
+        ("cuda_runtime", "hipMemcpy", False),  # Not a launch operator, so its copy is not linked.
+        ("cuda_runtime", "cudaLaunchKernel", False),
+        ("cuda_runtime", "cudaStreamWaitEvent", False),
+        ("cuda_runtime", "cudaEventQuery", False),
+        ("cuda_driver", "cudaStreamSynchronize", False),
+        ("cpu_op", "cudaStreamSynchronize", False),
+        ("cuda_sync", "Stream Sync", False),
+    ],
+)
+def test_is_blocking_cuda_op(category, name, expected):
+    """Test the is_blocking_cuda_op method with various inputs."""
+    operator = KinetoOperator({"cat": category, "name": name, "ph": "X", "dur": 100, "ts": 1590000000, "tid": 1234})
+    assert operator.is_blocking_cuda_op() == expected
+
+
+@pytest.mark.parametrize(
     "category, expected",
     [
         ("kernel", True),
