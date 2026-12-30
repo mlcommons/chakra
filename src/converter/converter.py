@@ -14,10 +14,6 @@ def setup_logging(log_filename: str) -> None:
     file_handler.setFormatter(formatter)
 
     stream_handler = logging.StreamHandler()
-    stream_handler.setLevel(logging.WARNING)
-    stream_handler.setFormatter(formatter)
-
-    stream_handler = logging.StreamHandler()
     stream_handler.setLevel(logging.INFO)
     stream_handler.setFormatter(formatter)
 
@@ -48,7 +44,9 @@ def main() -> None:
 
     parser.add_argument("--log-filename", type=str, default="debug.log", help="Log filename")
 
-    subparsers = parser.add_subparsers(title="subcommands", description="Valid subcommands", help="Input type")
+    subparsers = parser.add_subparsers(
+        title="subcommands", description="Valid subcommands", help="Input type", required=True
+    )
 
     pytorch_parser = subparsers.add_parser(
         "PyTorch",
@@ -108,12 +106,9 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if "func" in args:
-        setup_logging(args.log_filename)
-        args.func(args)
-        logging.info(f"Conversion successful. Output file is available at {args.output}.")
-    else:
-        parser.print_help()
+    setup_logging(args.log_filename)
+    args.func(args)
+    logging.info(f"Conversion successful. Output file is available at {args.output}.")
 
 
 if __name__ == "__main__":
