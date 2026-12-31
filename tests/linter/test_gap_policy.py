@@ -101,4 +101,4 @@ def test_grade_sorts_hits_without_a_trace() -> None:
     # The hits arrive as OPS002, TIM004; grading lists them in catalog order
     assert [f.rule for f in graded.findings] == ["TIM004", "OPS002"]
     assert [n.rule for n in graded.notes] == ["TIM004", "OPS002"]
-    assert [g.rule for g in graded.gaps] == ["TIM004"]  # analysis grades TIM004 as error
+    assert [g.rule for g in graded.gaps] == ["TIM004"]  # analysis grades TIM004 as warning
