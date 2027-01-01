@@ -44,20 +44,14 @@ def get_logger(log_filename: str) -> logging.Logger:
 
 
 def is_local_mem_node(node_name: str) -> bool:
-    return (
-        ("MEM_LOAD_NODE" in node_name)
-        and ("LOCAL_MEMORY" in node_name)
-        or ("MEM_STORE_NODE" in node_name)
-        and ("LOCAL_MEMORY" in node_name)
+    return (("MEM_LOAD_NODE" in node_name) and ("LOCAL_MEMORY" in node_name)) or (
+        ("MEM_STORE_NODE" in node_name) and ("LOCAL_MEMORY" in node_name)
     )
 
 
 def is_remote_mem_node(node_name: str) -> bool:
-    return (
-        ("MEM_LOAD_NODE" in node_name)
-        and ("REMOTE_MEMORY" in node_name)
-        or ("MEM_STORE_NODE" in node_name)
-        and ("REMOTE_MEMORY" in node_name)
+    return (("MEM_LOAD_NODE" in node_name) and ("REMOTE_MEMORY" in node_name)) or (
+        ("MEM_STORE_NODE" in node_name) and ("REMOTE_MEMORY" in node_name)
     )
 
 
@@ -72,14 +66,13 @@ def is_comm_node(node_name: str) -> bool:
 def get_tid(node_name: str) -> TID:
     if is_local_mem_node(node_name):
         return TID.LOCAL_MEMORY
-    elif is_remote_mem_node(node_name):
+    if is_remote_mem_node(node_name):
         return TID.REMOTE_MEMORY
-    elif is_comp_node(node_name):
+    if is_comp_node(node_name):
         return TID.COMP
-    elif is_comm_node(node_name):
+    if is_comm_node(node_name):
         return TID.COMM
-    else:
-        raise ValueError(f"Node type cannot be identified from {node_name}")
+    raise ValueError(f"Node type cannot be identified from {node_name}")
 
 
 def parse_event(line: str) -> Tuple[str, int, int, int, str]:

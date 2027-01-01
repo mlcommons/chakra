@@ -88,7 +88,7 @@ def span(values: list[str]) -> str:
     numbers = sorted(int(v) for v in values if v.isdigit())
     if not numbers:
         return "-"
-    return f"{numbers[0]}" if numbers[0] == numbers[-1] else f"{numbers[0]}–{numbers[-1]}"
+    return f"{numbers[0]}" if numbers[0] == numbers[-1] else f"{numbers[0]}\u2013{numbers[-1]}"
 
 
 def table(headers: list[str], aligns: str, rows: list[list[str]]) -> str:

@@ -21,7 +21,7 @@ def test_unrecognised_schema_is_rejected(text: str) -> None:
 
 
 def test_schema_older_than_1_0_2_is_rejected() -> None:
-    with pytest.raises(HostTraceError, match="older than 1.0.2.*PyTorch 2.2"):
+    with pytest.raises(HostTraceError, match=r"older than 1\.0\.2.*PyTorch 2\.2"):
         versions.check_supported(versions.parse_schema("1.0.1"))
 
 
@@ -47,8 +47,8 @@ def test_schema_newer_than_the_newest_known_gives_one_warning(caplog: pytest.Log
         ("1.0.2-chakra.0.0.4", names.CORE_ATTRS, names.TENSOR_KEYS),
         ("1.0.4-chakra.0.0.4", names.CORE_ATTRS, names.TENSOR_KEYS),
         ("1.1.0-chakra.0.0.4", names.CORE_ATTRS + names.KERNEL_ATTRS, names.TENSOR_KEYS),
-        ("1.1.1-chakra.0.0.4", names.CORE_ATTRS + names.KERNEL_ATTRS, names.TENSOR_KEYS + (names.STRIDES,)),
-        ("9.9.9", names.CORE_ATTRS + names.KERNEL_ATTRS, names.TENSOR_KEYS + (names.STRIDES,)),
+        ("1.1.1-chakra.0.0.4", names.CORE_ATTRS + names.KERNEL_ATTRS, (*names.TENSOR_KEYS, names.STRIDES)),
+        ("9.9.9", names.CORE_ATTRS + names.KERNEL_ATTRS, (*names.TENSOR_KEYS, names.STRIDES)),
     ],
 )
 def test_expected_keys_follow_the_released_format_changes(text: str, attrs: tuple, tensor_keys: tuple) -> None:

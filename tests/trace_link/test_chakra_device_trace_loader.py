@@ -9,7 +9,7 @@ def trace_loader():
 
 
 @pytest.mark.parametrize(
-    "kineto_ops, expected_exclusive_durs",
+    ("kineto_ops", "expected_exclusive_durs"),
     [
         (
             [
@@ -38,7 +38,7 @@ def test_calculate_exclusive_dur(trace_loader, kineto_ops, expected_exclusive_du
 
 
 @pytest.mark.parametrize(
-    "intervals, expected_result",
+    ("intervals", "expected_result"),
     [
         ([(1, 3), (2, 6), (8, 10), (15, 18)], [(1, 6), (8, 10), (15, 18)]),
         ([(1, 4), (4, 5)], [(1, 5)]),
