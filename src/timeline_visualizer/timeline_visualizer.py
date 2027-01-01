@@ -110,19 +110,20 @@ def get_trace_events(input_filename: str, num_npus: int, npu_frequency: int) -> 
                     node_name = trace_dict[npu_id][node_id][0]
                     tid = get_tid(node_name)
                     issued_cycle = trace_dict[npu_id][node_id][1]
-                    issued_ms = (issued_cycle / npu_frequency) / 1_000
+                    # The Chrome trace format reads ts and dur in microseconds, and cycles / MHz gives microseconds.
+                    issued_us = issued_cycle / npu_frequency
                     duration_in_cycles = curr_cycle - issued_cycle
-                    duration_in_ms = duration_in_cycles / (npu_frequency * 1_000)
+                    duration_in_us = duration_in_cycles / npu_frequency
 
                     trace_events.append(
                         {
                             "pid": npu_id,
                             "tid": tid,
-                            "ts": issued_ms,
-                            "dur": duration_in_ms,
+                            "ts": issued_us,
+                            "dur": duration_in_us,
                             "ph": "X",
                             "name": node_name,
-                            "args": {"ms": duration_in_ms},
+                            "args": {"ms": duration_in_us / 1_000},
                         }
                     )
 
