@@ -37,7 +37,7 @@ jobs:
       run: just proto-check
 
     - name: Run Unit Tests
-      run: just test
+      run: just cov --cov-fail-under=55
 
     - name: Protobuf Gencode/Runtime Smoke Test
       run: just proto-smoke

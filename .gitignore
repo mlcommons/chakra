@@ -8,6 +8,8 @@ __pycache__/
 *.et
 *.dot
 .pyre
+.coverage
+.coverage.*
 
 trace_collection/post_execution/traces
 
