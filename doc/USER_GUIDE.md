@@ -185,8 +185,10 @@ chakra_timeline_visualizer \
     --input_filename /path/to/input.csv \
     --output_filename /path/to/output.json \
     --num_npus 4 \
-    --npu_frequency 1.5GHz
+    --npu_frequency 1500
 ```
+
+`--npu_frequency` is a whole number in MHz, so `1500` means 1.5 GHz.
 
 When you open the output file with `chrome://tracing`, you will see an execution timeline like the one below.
 ![](timeline_visualizer.png)
