@@ -143,6 +143,14 @@ chakra_visualizer \
     --output_filename /path/to/output.[graphml|pdf|dot]
 ```
 
+A `.graphml` file can hold parallel edges: a node with both a data and a control dependency on the same parent gets one edge with `dependency="data"` and one with `dependency="control"`. `nx.read_graphml` returns a `MultiDiGraph` for such a file and a `DiGraph` for a file without parallel edges. In Python scripts, pass `force_multigraph=True` to always get a `MultiDiGraph`:
+
+```python
+import networkx as nx
+
+graph = nx.read_graphml("/path/to/output.graphml", force_multigraph=True)
+```
+
 ### Execution Trace Jsonizer (chakra_jsonizer)
 
 Provides a readable JSON format of execution traces:
