@@ -1065,11 +1065,11 @@ class TraceLinker:
                 del gpu_op["sync_dep_to"]
 
         # Update parent-child relationships with new IDs
+        sync_dep_by_new_id = {self.id_assigner.lookup_new_id(key): deps for key, deps in sync_dep_mapping.items()}
         sorted_nodes = sorted(pytorch_et_data["nodes"], key=lambda x: x["id"])
         for op in sorted_nodes:
-            for key in sync_dep_mapping:
-                if self.id_assigner.lookup_new_id(key) == op["id"]:
-                    op["sync_dep"] = sync_dep_mapping[key]
+            if op["id"] in sync_dep_by_new_id:
+                op["sync_dep"] = sync_dep_by_new_id[op["id"]]
             if "ctrl_deps" in op:
                 op["ctrl_deps"] = self.id_assigner.assign_or_retrieve_id(op["ctrl_deps"])
         self.add_stream_wait_dep(gpu_ops)
