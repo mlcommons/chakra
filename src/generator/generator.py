@@ -61,6 +61,16 @@ def get_comm_type_attr(comm_type: int) -> ChakraAttr:
     return ChakraAttr(name="comm_type", int64_val=comm_type)
 
 
+def get_p2p_attrs(comm_size: int, comm_src: int, comm_dst: int) -> list[ChakraAttr]:
+    """Create the attributes that a simulator needs to match a send with its receive."""
+    return [
+        ChakraAttr(name="comm_size", int64_val=comm_size),
+        ChakraAttr(name="comm_src", int64_val=comm_src),
+        ChakraAttr(name="comm_dst", int64_val=comm_dst),
+        ChakraAttr(name="comm_tag", int64_val=0),
+    ]
+
+
 def one_metadata_node_all_types(num_npus: int) -> None:
     """Generate metadata nodes with all types of attributes."""
     for npu_id in range(num_npus):
@@ -225,8 +235,8 @@ def one_comm_coll_node_barrier(num_npus: int) -> None:
     generate_comm_coll_node(num_npus, comm_size=0, comm_type=BARRIER, node_name="BARRIER")
 
 
-def one_comm_send_node(num_npus: int, tensor_size: int) -> None:
-    """Generate communication send nodes."""
+def one_comm_send_node(num_npus: int, tensor_size: int, comm_size: int) -> None:
+    """Generate communication send nodes. Each NPU sends to the next one in a ring."""
     for npu_id in range(num_npus):
         output_filename = f"one_comm_send_node.{npu_id}.et"
         with open(output_filename, "wb") as et:
@@ -235,11 +245,12 @@ def one_comm_send_node(num_npus: int, tensor_size: int) -> None:
             node = get_node("COMM_SEND_NODE", COMM_SEND_NODE)
             node.attr.append(ChakraAttr(name="is_cpu_op", bool_val=False))
             node.attr.append(ChakraAttr(name="tensor_size", uint64_val=tensor_size))
+            node.attr.extend(get_p2p_attrs(comm_size, comm_src=npu_id, comm_dst=(npu_id + 1) % num_npus))
             encode_message(et, node)
 
 
-def one_comm_recv_node(num_npus: int, tensor_size: int) -> None:
-    """Generate communication receive nodes."""
+def one_comm_recv_node(num_npus: int, tensor_size: int, comm_size: int) -> None:
+    """Generate communication receive nodes. Each NPU receives from the previous one in a ring."""
     for npu_id in range(num_npus):
         output_filename = f"one_comm_recv_node.{npu_id}.et"
         with open(output_filename, "wb") as et:
@@ -248,6 +259,7 @@ def one_comm_recv_node(num_npus: int, tensor_size: int) -> None:
             node = get_node("COMM_RECV_NODE", COMM_RECV_NODE)
             node.attr.append(ChakraAttr(name="is_cpu_op", bool_val=False))
             node.attr.append(ChakraAttr(name="tensor_size", uint64_val=tensor_size))
+            node.attr.extend(get_p2p_attrs(comm_size, comm_src=(npu_id - 1) % num_npus, comm_dst=npu_id))
             encode_message(et, node)
 
 
@@ -273,8 +285,8 @@ def main() -> None:
     one_comm_coll_node_reducescatter(args.num_npus, args.default_comm_size)
     one_comm_coll_node_broadcast(args.num_npus, args.default_comm_size)
     one_comm_coll_node_barrier(args.num_npus)
-    one_comm_send_node(args.num_npus, args.default_tensor_size)
-    one_comm_recv_node(args.num_npus, args.default_tensor_size)
+    one_comm_send_node(args.num_npus, args.default_tensor_size, args.default_comm_size)
+    one_comm_recv_node(args.num_npus, args.default_tensor_size, args.default_comm_size)
 
 
 if __name__ == "__main__":
