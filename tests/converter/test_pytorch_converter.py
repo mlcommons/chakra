@@ -13,6 +13,7 @@ from chakra.schema.protobuf.et_def_pb2 import (
     COMM_SEND_NODE,
     COMP_NODE,
     METADATA_NODE,
+    REDUCE,
     REDUCE_SCATTER,
 )
 from chakra.schema.protobuf.et_def_pb2 import Node as ChakraNode
@@ -258,12 +259,35 @@ def test_get_protobuf_node_type_from_json_node(pytorch_node_data: Dict, expected
         ("allgather", ALL_GATHER),
         ("reducescatter", REDUCE_SCATTER),
         ("broadcast", BROADCAST),
+        ("reduce", REDUCE),
+        ("ncclDevKernel_Reduce_Sum_f32_Ring_LL", REDUCE),
+        ("ncclDevKernel_AllReduce_Sum_f32_Ring_LL", ALL_REDUCE),
+        ("ncclDevKernel_ReduceScatter_Sum_f32_Ring_LL", REDUCE_SCATTER),
     ],
 )
 def test_get_collective_comm_type(name: str, expected_comm_type: int) -> None:
     converter = PyTorchConverter()
     comm_type = converter.get_collective_comm_type(name)
     assert comm_type == expected_comm_type
+
+
+@pytest.mark.parametrize("name", ["", "unknown_kernel"])
+def test_get_collective_comm_type_rejects_unknown(name: str) -> None:
+    converter = PyTorchConverter()
+    with pytest.raises(ValueError, match="does not correspond to a recognized collective communication type"):
+        converter.get_collective_comm_type(name)
+
+
+def test_convert_reduce_collective_kernel(sample_pytorch_data: Dict) -> None:
+    sample_pytorch_data["nodes"] = [
+        linked_node(1, THREAD, None, 0),
+        linked_node(2, "nccl:reduce", 1, 10),
+        linked_node(3, "ncclDevKernel_Reduce_Sum_f32_Ring_LL", 2, 100, cat="kernel", stream=23),
+    ]
+    nodes = converted_nodes(sample_pytorch_data)
+    kernel = nodes[3]
+    assert kernel.type == COMM_COLL_NODE
+    assert [a.int64_val for a in kernel.attr if a.name == "comm_type"] == [REDUCE]
 
 
 @pytest.mark.parametrize("key", ["schema", "pid", "time", "start_ts", "finish_ts"])

@@ -11,6 +11,7 @@ from ...schema.protobuf.et_def_pb2 import (
     COMM_SEND_NODE,
     COMP_NODE,
     METADATA_NODE,
+    REDUCE,
     REDUCE_SCATTER,
     GlobalMetadata,
     NodeType,
@@ -338,6 +339,8 @@ class PyTorchConverter:
             "allgather": ALL_GATHER,
             "reducescatter": REDUCE_SCATTER,
             "broadcast": BROADCAST,
+            # Keep "reduce" after "allreduce" and "reducescatter" because matching is by substring.
+            "reduce": REDUCE,
             # Additional cases can be added here
         }
         normalized_name = name.replace("_", "").replace("-", "").lower()
