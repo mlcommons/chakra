@@ -106,6 +106,10 @@ submitted to the event's stream before `cudaEventRecord`; the linker writes this
 records these waits only when the device trace is collected with
 `experimental_config=torch.profiler._ExperimentalConfig(enable_cuda_sync_events=True)`.
 
+For a blocking CUDA call (a synchronize or a memory copy), the linker takes the time the call waited for the GPU out
+of the `exclusive_dur` of the CPU operator that made the call. The GPU operator the call waited for goes into the
+`sync_dep` field of the thread's next CPU operator.
+
 ### Execution Trace Converter (chakra_converter)
 
 Converts the execution traces from `chakra_trace_link` into traces in the protobuf format. It is responsible for identifying and encoding dependencies for simulation as well. The converter is designed for any downstream simulators that take Chakra execution traces in the protobuf format. It takes an input file in another format and generates a Chakra execution trace output in the protobuf format.

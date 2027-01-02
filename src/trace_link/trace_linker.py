@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from hta.analyzers.critical_path_analysis import CPEdgeType
 from hta.trace_analysis import TraceAnalysis
@@ -18,6 +18,14 @@ from .chakra_device_trace_loader import ChakraDeviceTraceLoader
 from .kineto_operator import KinetoOperator
 from .progress import progress
 from .unique_id_assigner import UniqueIdAssigner
+
+
+def _start(op: KinetoOperator) -> int:
+    return op.timestamp
+
+
+def _end(op: KinetoOperator) -> int:
+    return op.timestamp + op.inclusive_dur
 
 
 class TraceLinker:
@@ -79,6 +87,8 @@ class TraceLinker:
             sync_deps,
         )
         self.enforce_stream_wait_dep(kineto_gpu_ops, kineto_tid_ops_map)
+        host_rf_ids = {op.rf_id for op in host_ops if op.rf_id is not None}
+        self.enforce_blocking_call_dep(kineto_tid_ops_map, kineto_gpu_ops, host_rf_ids)
 
         chakra_execution_trace_plus_data = self.link_traces(
             host_trace.raw,
@@ -478,6 +488,95 @@ class TraceLinker:
                 if src not in dst.stream_wait_dep:
                     dst.stream_wait_dep.append(src)
                     logging.debug(f"Stream wait dependency: {src.name} (stream {src.stream}) -> {dst.name}")
+
+    def enforce_blocking_call_dep(
+        self,
+        kineto_tid_ops_map: Dict[int, List[KinetoOperator]],
+        kineto_gpu_ops: List[KinetoOperator],
+        host_rf_ids: Set[int],
+    ) -> None:
+        """
+        Turn the time a CPU operator spent blocked on the GPU into a dependency on the GPU operator it waited for.
+
+        Kineto counts the wait of a blocking CUDA call (`.item()`, `.cpu()`, a synchronize) in the duration of the
+        CPU operator that makes it. The wait is not host work: GPU operators with their own durations set its length.
+
+        For each blocking CUDA call (KinetoOperator.is_blocking_cuda_op):
+        - A memory copy waited for the GPU operator it launched. A synchronize waited for the GPU operator that
+          finished last during the call: Kineto does not record which work it waited for.
+        - The time from the start of the call to the end of that GPU operator is taken out of the exclusive duration
+          of the innermost CPU operator around the call.
+        - The first CPU operator the thread starts after the call gets a sync dependency on that GPU operator.
+
+        A call during which that GPU operator did not finish is left as it is.
+
+        Args:
+            kineto_tid_ops_map (Dict[int, List[KinetoOperator]]): Kineto operators grouped by thread ID, including
+                the CUDA runtime calls.
+            kineto_gpu_ops (List[KinetoOperator]): Kineto GPU operators.
+            host_rf_ids (Set[int]): Record function IDs of the host operators. A CPU operator without one of them
+                has no node to carry a dependency.
+        """
+        gpu_ops_by_end = sorted(kineto_gpu_ops, key=_end)
+        # -1 stands for an operator without a correlation ID.
+        gpu_op_by_correlation = {op.correlation: op for op in kineto_gpu_ops if op.correlation != -1}
+        moved_calls = 0
+        moved_dur = 0
+
+        for ops in kineto_tid_ops_map.values():
+            blocking_calls = sorted((op for op in ops if op.is_blocking_cuda_op()), key=_start)
+            if not blocking_calls:
+                continue
+            cpu_ops = sorted((op for op in ops if op.is_cpu_op()), key=_start)
+            open_cpu_ops: List[KinetoOperator] = []
+            started = 0
+
+            for call in blocking_calls:
+                awaited_gpu_op = self.find_awaited_gpu_op(call, gpu_op_by_correlation, gpu_ops_by_end)
+                if awaited_gpu_op is None:
+                    continue
+                moved_calls += 1
+
+                # The innermost CPU operator around the call made it. An operator that ended before the call
+                # returned is around no later call either.
+                while started < len(cpu_ops) and cpu_ops[started].timestamp <= call.timestamp:
+                    open_cpu_ops.append(cpu_ops[started])
+                    started += 1
+                while open_cpu_ops and _end(open_cpu_ops[-1]) < _end(call):
+                    open_cpu_ops.pop()
+                if open_cpu_ops:
+                    blocked_dur = _end(awaited_gpu_op) - call.timestamp
+                    moved_dur += blocked_dur
+                    # Kineto times are in microseconds, with nanosecond resolution at most.
+                    open_cpu_ops[-1].exclusive_dur = max(0, round(open_cpu_ops[-1].exclusive_dur - blocked_dur, 3))
+
+                first_after_call = bisect.bisect_left(cpu_ops, _end(call), key=_start)
+                resumed_cpu_op = next(
+                    (cpu_ops[i] for i in range(first_after_call, len(cpu_ops)) if cpu_ops[i].rf_id in host_rf_ids),
+                    None,
+                )
+                if resumed_cpu_op is not None and resumed_cpu_op not in awaited_gpu_op.sync_dep:
+                    awaited_gpu_op.sync_dep.append(resumed_cpu_op)
+                    logging.debug(
+                        f"{call.name} at {call.timestamp}: {resumed_cpu_op.name} waits for {awaited_gpu_op.name}"
+                    )
+
+        if moved_calls:
+            logging.info(f"Blocking CUDA calls: {moved_calls} turned into dependencies ({moved_dur:.0f} us).")
+
+    @staticmethod
+    def find_awaited_gpu_op(
+        call: KinetoOperator, gpu_op_by_correlation: Dict[int, KinetoOperator], gpu_ops_by_end: List[KinetoOperator]
+    ) -> Optional[KinetoOperator]:
+        """Return the GPU operator a blocking CUDA call waited for, or None if it did not finish during the call."""
+        # A memory copy launched a GPU operator, which has its correlation ID. A synchronize launched none.
+        gpu_op = gpu_op_by_correlation.get(call.correlation)
+        if gpu_op is None:
+            index = bisect.bisect_right(gpu_ops_by_end, _end(call), key=_end) - 1
+            if index < 0:
+                return None
+            gpu_op = gpu_ops_by_end[index]
+        return gpu_op if call.timestamp < _end(gpu_op) <= _end(call) else None
 
     def link_traces(
         self,
@@ -966,11 +1065,11 @@ class TraceLinker:
                 del gpu_op["sync_dep_to"]
 
         # Update parent-child relationships with new IDs
+        sync_dep_by_new_id = {self.id_assigner.lookup_new_id(key): deps for key, deps in sync_dep_mapping.items()}
         sorted_nodes = sorted(pytorch_et_data["nodes"], key=lambda x: x["id"])
         for op in sorted_nodes:
-            for key in sync_dep_mapping:
-                if self.id_assigner.lookup_new_id(key) == op["id"]:
-                    op["sync_dep"] = sync_dep_mapping[key]
+            if op["id"] in sync_dep_by_new_id:
+                op["sync_dep"] = sync_dep_by_new_id[op["id"]]
             if "ctrl_deps" in op:
                 op["ctrl_deps"] = self.id_assigner.assign_or_retrieve_id(op["ctrl_deps"])
         self.add_stream_wait_dep(gpu_ops)

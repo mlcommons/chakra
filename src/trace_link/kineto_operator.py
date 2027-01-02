@@ -14,7 +14,7 @@ class KinetoOperator:
         phase (Optional[str]): Execution phase of the operator.
         inclusive_dur (int): Total duration of the operator, including its children.
         exclusive_dur (int): Duration of the operator execution alone. Corresponds to the self time field in
-            chrome://tracing.
+            chrome://tracing, less the time blocked on the GPU that the linker turns into a dependency.
         timestamp (int): Start time of the operator in microseconds.
         external_id (int): An external identifier associated with the operator.
         ev_idx (int): Event index of the operator.
@@ -167,6 +167,31 @@ class KinetoOperator:
             "hipMemcpyAsync",
         }
         return cuda_launch_categories and (self.name in cuda_launch_operations or self.name in hip_launch_operations)
+
+    def is_blocking_cuda_op(self) -> bool:
+        """
+        Determine whether the operator is a CUDA runtime call that can block the host until GPU work has finished.
+
+        A memory copy to or from pageable host memory waits for the work queued before it on its stream, also
+        through the asynchronous API.
+
+        Returns
+            bool: True if the call can wait for GPU work, otherwise False.
+        """
+        if not (self.is_cuda_runtime_op() or self.is_cuda_driver_op()):
+            return False
+        synchronize_operations = {
+            "cudaStreamSynchronize",
+            "cudaDeviceSynchronize",
+            "cudaEventSynchronize",
+            "hipStreamSynchronize",
+            "hipDeviceSynchronize",
+            "hipEventSynchronize",
+        }
+        # Only the copy of a launch operator is linked, so a copy call counts only if it is one.
+        return (self.is_cuda_runtime_op() and self.name in synchronize_operations) or (
+            self.is_kernel_launch_op() and "Memcpy" in self.name
+        )
 
     def is_gpu_op(self) -> bool:
         """
