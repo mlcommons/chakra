@@ -65,18 +65,20 @@ def main() -> None:
         else:  # ends with ".dot"
             f.render(args.output_filename.replace(".dot", ""), format="dot", cleanup=True)
     elif args.output_filename.endswith(".graphml"):
-        G = nx.DiGraph()
+        # A node can have both a data and a control dependency on the same parent, so parallel edges are needed.
+        # The edge key is written as the GraphML edge id, which has to be unique in the file.
+        G = nx.MultiDiGraph()
         decode_message(et, gm)
         while decode_message(et, node):
             G.add_node(node.id, label=node.name)
 
             # Handling data dependencies
             for data_dep_id in node.data_deps:
-                G.add_edge(data_dep_id, node.id, dependency="data")
+                G.add_edge(data_dep_id, node.id, key=f"{data_dep_id}-{node.id}-data", dependency="data")
 
             # Handling control dependencies
             for ctrl_dep_id in node.ctrl_deps:
-                G.add_edge(ctrl_dep_id, node.id, dependency="control")
+                G.add_edge(ctrl_dep_id, node.id, key=f"{ctrl_dep_id}-{node.id}-control", dependency="control")
 
         nx.write_graphml(G, args.output_filename)
     else:
